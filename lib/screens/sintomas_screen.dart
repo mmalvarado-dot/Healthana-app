@@ -18,8 +18,14 @@ class _SintomasScreenState extends State<SintomasScreen> {
   late stt.SpeechToText _speech;
   bool _isListening = false;
   bool _speechAvailable = false;
+  String _textoPrevio = ''; // Para no borrar el texto anterior al dictar
+  String _localeId = 'es_ES'; // Se ajusta al mejor español disponible
 
-  // Lista de caritas (CORREGIDO: tipo genérico completo)
+  // false = como antes (rápido y preciso). true = fuerza el modo sin internet
+  // del teléfono (más lento y puede fallar si falta el paquete de español).
+  static const bool _usarSinInternet = false;
+
+  // Lista de caritas
   final List<Map<String, dynamic>> _caritas = [
     {'id': 1, 'emoji': '🤩', 'label': 'Muy bien', 'color': const Color(0xFF00897B)},
     {'id': 2, 'emoji': '🙂', 'label': 'Bien', 'color': const Color(0xFFC2185B)},
@@ -51,21 +57,64 @@ class _SintomasScreenState extends State<SintomasScreen> {
         }
       },
       onError: (error) {
-        if (mounted) setState(() => _isListening = false);
+        if (!mounted) return;
+        setState(() => _isListening = false);
+
+        // Solo avisamos si el problema es el idioma sin conexión
+        if (error.errorMsg.contains('language')) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Para dictar sin internet, descarga el español en: '
+                'Ajustes > Idioma y entrada > Voz > Reconocimiento sin conexión.',
+              ),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 6),
+            ),
+          );
+        }
       },
     );
+
+    if (_speechAvailable) {
+      await _elegirIdioma();
+    }
     if (mounted) setState(() {});
+  }
+
+  // Busca el mejor español disponible: Ecuador primero, luego otros
+  Future<void> _elegirIdioma() async {
+    try {
+      final locales = await _speech.locales();
+      final ids = locales
+          .map((l) => l.localeId.replaceAll('-', '_'))
+          .toList();
+
+      const preferidos = ['es_ES', 'es_US', 'es_MX', 'es_EC', 'es_CO'];
+      for (final p in preferidos) {
+        if (ids.contains(p)) {
+          _localeId = p;
+          return;
+        }
+      }
+      final cualquierEs = ids.where((id) => id.startsWith('es'));
+      if (cualquierEs.isNotEmpty) {
+        _localeId = cualquierEs.first;
+      }
+    } catch (_) {
+      // Si falla, se queda con es_ES
+    }
   }
 
   Future<void> _toggleEscuchar() async {
     if (!_speechAvailable) {
-      // Intenta inicializar nuevamente si falló al inicio
       await _initSpeech();
       if (!_speechAvailable) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('El micrófono no está disponible. Revisa los permisos de la app.'),
+            content: Text('El micrófono no está disponible. Revisa los permisos de Android.'),
+            backgroundColor: Colors.red,
           ),
         );
         return;
@@ -76,19 +125,35 @@ class _SintomasScreenState extends State<SintomasScreen> {
       await _speech.stop();
       if (mounted) setState(() => _isListening = false);
     } else {
+      // Guardamos lo que ya estaba escrito antes de empezar a hablar
+      _textoPrevio = _notaController.text;
+
       setState(() => _isListening = true);
+
       await _speech.listen(
         onResult: (val) {
           if (!mounted) return;
+          // Ignora resultados vacíos para no borrar lo que ya se dictó
+          if (val.recognizedWords.isEmpty) return;
           setState(() {
-            // Reemplaza el texto con lo que va escuchando
-            _notaController.text = val.recognizedWords;
+            // Unimos el texto previo con lo que se está dictando ahora
+            if (_textoPrevio.trim().isEmpty) {
+              _notaController.text = val.recognizedWords;
+            } else {
+              _notaController.text = '$_textoPrevio ${val.recognizedWords}';
+            }
+
+            // Cursor al final
             _notaController.selection = TextSelection.fromPosition(
               TextPosition(offset: _notaController.text.length),
             );
           });
         },
-        localeId: 'es_ES',
+        localeId: _localeId,
+        listenOptions: stt.SpeechListenOptions(
+          onDevice: _usarSinInternet,
+          partialResults: true,
+        ),
       );
     }
   }
@@ -160,11 +225,9 @@ class _SintomasScreenState extends State<SintomasScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Fila de Emojis
+              // Fila de Emojis (cada carita ocupa el mismo ancho disponible)
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: _caritas.map((carita) {
-                  // Casteo explícito para evitar errores del editor
                   final int id = carita['id'] as int;
                   final Color colorCarita = carita['color'] as Color;
                   final String emoji = carita['emoji'] as String;
@@ -172,74 +235,84 @@ class _SintomasScreenState extends State<SintomasScreen> {
 
                   final isSelected = _caritaSeleccionada == id;
 
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _caritaSeleccionada = id;
-                      });
-                    },
-                    child: Column(
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 60,
-                          height: 85,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: isSelected
-                                  ? const Color(0xFFC2185B)
-                                  : Colors.grey.shade200,
-                              width: isSelected ? 2.5 : 1.5,
-                            ),
-                            boxShadow: [
-                              if (!isSelected)
-                                BoxShadow(
-                                  color: Colors.grey.withOpacity(0.1),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 2),
-                                ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(emoji, style: const TextStyle(fontSize: 28)),
-                              const SizedBox(height: 4),
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorCarita,
-                                ),
+                  return Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        setState(() {
+                          _caritaSeleccionada = id;
+                        });
+                      },
+                      child: Column(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: 62,
+                            height: 92,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFFC2185B)
+                                    : Colors.grey.shade200,
+                                width: isSelected ? 2.5 : 1.5,
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        // Círculo de selección debajo de la carita
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isSelected
-                                ? const Color(0xFFC2185B)
-                                : Colors.transparent,
-                            border: Border.all(
-                              color: isSelected
-                                  ? const Color(0xFFC2185B)
-                                  : Colors.grey.shade400,
-                              width: 2,
+                              boxShadow: [
+                                if (!isSelected)
+                                  BoxShadow(
+                                    color: Colors.grey.withValues(alpha: 0.1),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 2),
+                                  ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(emoji, style: const TextStyle(fontSize: 28)),
+                                const SizedBox(height: 4),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorCarita,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: isSelected
-                              ? const Icon(Icons.check, size: 14, color: Colors.white)
-                              : null,
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          // Círculo de selección debajo de la carita
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isSelected
+                                  ? const Color(0xFFC2185B)
+                                  : Colors.transparent,
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFFC2185B)
+                                    : Colors.grey.shade400,
+                                width: 2,
+                              ),
+                            ),
+                            child: isSelected
+                                ? const Icon(Icons.check, size: 15, color: Colors.white)
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),
@@ -273,12 +346,12 @@ class _SintomasScreenState extends State<SintomasScreen> {
               // Caja de texto
               Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF0F3), // Fondo rosado muy suave
+                  color: const Color(0xFFFFF0F3),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: esDetalleObligatorio && _notaController.text.trim().isEmpty
                         ? Colors.red.shade400
-                        : const Color(0xFFFFD1DC), // Borde rosado
+                        : const Color(0xFFFFD1DC),
                     width: 1.5,
                   ),
                 ),
@@ -297,22 +370,37 @@ class _SintomasScreenState extends State<SintomasScreen> {
 
               const SizedBox(height: 16),
 
-              // Botón de Micrófono (Estilo píldora)
+              // Botón de Micrófono (píldora animada para adultos mayores)
               Center(
                 child: GestureDetector(
                   onTap: _toggleEscuchar,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOut,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: _isListening ? const Color(0xFFC2185B) : Colors.white,
                       borderRadius: BorderRadius.circular(30),
-                      border: Border.all(color: const Color(0xFFFFD1DC), width: 1.5),
+                      border: Border.all(
+                        color: _isListening
+                            ? const Color(0xFFC2185B)
+                            : const Color(0xFFFFD1DC),
+                        width: 2.0,
+                      ),
                       boxShadow: [
-                        BoxShadow(
-                          color: Colors.pink.withOpacity(0.05),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
+                        if (_isListening)
+                          BoxShadow(
+                            color: const Color(0xFFC2185B).withValues(alpha: 0.4),
+                            blurRadius: 12,
+                            spreadRadius: 2,
+                            offset: const Offset(0, 4),
+                          )
+                        else
+                          BoxShadow(
+                            color: Colors.pink.withValues(alpha: 0.05),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
                       ],
                     ),
                     child: Row(
@@ -320,16 +408,43 @@ class _SintomasScreenState extends State<SintomasScreen> {
                       children: [
                         Icon(
                           _isListening ? Icons.mic : Icons.mic_none,
-                          color: const Color(0xFFC2185B),
+                          color: _isListening ? Colors.white : const Color(0xFFC2185B),
+                          size: _isListening ? 28 : 24,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _isListening ? 'Escuchando...' : 'Presiona para hablar',
-                          style: const TextStyle(
-                            color: Color(0xFFC2185B),
-                            fontWeight: FontWeight.bold,
+                        const SizedBox(width: 12),
+                        if (_isListening)
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'ESCUCHANDO...',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
+                              Text(
+                                'Toca para parar',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          const Text(
+                            'Presiona para hablar',
+                            style: TextStyle(
+                              color: Color(0xFFC2185B),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -342,7 +457,7 @@ class _SintomasScreenState extends State<SintomasScreen> {
               const Text(
                 'ATAJOS RÁPIDOS:',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF64748B),
                 ),
@@ -350,15 +465,15 @@ class _SintomasScreenState extends State<SintomasScreen> {
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: 10,
                 children: _atajos.map((atajo) {
                   return GestureDetector(
                     onTap: () => _agregarAtajo(atajo),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(22),
                         border: Border.all(color: Colors.grey.shade300),
                       ),
                       child: Text(
@@ -366,7 +481,7 @@ class _SintomasScreenState extends State<SintomasScreen> {
                         style: const TextStyle(
                           color: Color(0xFF334155),
                           fontWeight: FontWeight.w600,
-                          fontSize: 13,
+                          fontSize: 15,
                         ),
                       ),
                     ),
@@ -436,7 +551,7 @@ class _SintomasScreenState extends State<SintomasScreen> {
               const Center(
                 child: Text(
                   'Tus cuidadores y doctores podrán ver este informe.',
-                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
                 ),
               ),
               const SizedBox(height: 20),

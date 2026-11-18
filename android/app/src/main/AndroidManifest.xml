@@ -1,53 +1,49 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <!-- Permisos para llamadas, internet y alarmas (notificaciones) -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CALL_PHONE" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-
-    <!-- Configuración para que Android permita abrir WhatsApp y la app de Teléfono -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="tel" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.DIAL" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="https" android:host="wa.me" />
-        </intent>
-    </queries>
-
-    <application
-        android:label="HEALTHANA" 
-        android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon">
-        
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
-            
-            <meta-data
-              android:name="io.flutter.embedding.android.NormalTheme"
-              android:resource="@style/NormalTheme"
-              />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
-        
-        <!-- No borres esto, Flutter lo necesita -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
-    </application>
+<!--  Internet, llamadas y alarmas exactas (recordatorios)  -->
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.CALL_PHONE"/>
+<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+<uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+<!--  Notificaciones (awesome_notifications)  -->
+<!--  POST_NOTIFICATIONS es obligatorio en Android 13+ para mostrar notificaciones  -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.VIBRATE"/>
+<uses-permission android:name="android.permission.WAKE_LOCK"/>
+<!--  Para que los recordatorios sigan activos después de reiniciar el teléfono  -->
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+<!--  Micrófono (Speech to Text)  -->
+<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+<!--  Bluetooth: solo para dictar con audífonos Bluetooth  -->
+<uses-permission android:name="android.permission.BLUETOOTH"/>
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+<!--  Permite abrir Teléfono, WhatsApp y el motor de voz  -->
+<queries>
+<intent>
+<action android:name="android.intent.action.VIEW"/>
+<data android:scheme="tel"/>
+</intent>
+<intent>
+<action android:name="android.intent.action.DIAL"/>
+</intent>
+<intent>
+<action android:name="android.intent.action.VIEW"/>
+<data android:scheme="https" android:host="wa.me"/>
+</intent>
+<!--  Motor de reconocimiento de voz  -->
+<intent>
+<action android:name="android.speech.RecognitionService"/>
+</intent>
+</queries>
+<application android:label="HEALTHANA" android:name="${applicationName}" android:icon="@mipmap/launcher_icon">
+<activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:theme="@style/LaunchTheme" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize">
+<meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme"/>
+<intent-filter>
+<action android:name="android.intent.action.MAIN"/>
+<category android:name="android.intent.category.LAUNCHER"/>
+</intent-filter>
+</activity>
+<!--  No borres esto, Flutter lo necesita  -->
+<meta-data android:name="flutterEmbedding" android:value="2"/>
+</application>
 </manifest>
