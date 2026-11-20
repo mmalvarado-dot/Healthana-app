@@ -9,10 +9,10 @@ import '../services/notificaciones_service.dart';
 class AppProvider extends ChangeNotifier {
   List<Medicamento> _medicamentos = [];
   List<Sintoma> _sintomas = [];
-  
+
   // Línea simplificada para que no se borre al copiar y pegar
   List _historialTomas = [];
-  
+
   List<CitaMedica> _citas = [];
   CuidadorConfig? _cuidadorConfig;
   bool _isLoading = false;
@@ -22,10 +22,10 @@ class AppProvider extends ChangeNotifier {
   // Getters
   List<Medicamento> get medicamentos => _medicamentos;
   List<Sintoma> get sintomas => _sintomas;
-  
+
   // Línea simplificada
   List get historialTomas => _historialTomas;
-  
+
   List<CitaMedica> get citas => _citas;
   CuidadorConfig? get cuidadorConfig => _cuidadorConfig;
   bool get isLoading => _isLoading;
@@ -37,83 +37,93 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> cargarDatos() async {
+    if (_isLoading) return;
+
     _isLoading = true;
     notifyListeners();
 
-    _medicamentos = await DatabaseHelper.instance.getMedicamentos();
-    _sintomas = await DatabaseHelper.instance.getSintomas();
-    _cuidadorConfig = await DatabaseHelper.instance.getCuidadorConfig();
-    _historialTomas = await DatabaseHelper.instance.getHistorialTomas();
-    
-    final citasData = await DatabaseHelper.instance.getCitas();
-    _citas = citasData.map((c) => CitaMedica.fromMap(c)).toList();
+    try {
+      _medicamentos = await DatabaseHelper.instance.getMedicamentos();
+      _sintomas = await DatabaseHelper.instance.getSintomas();
+      _cuidadorConfig = await DatabaseHelper.instance.getCuidadorConfig();
+      _historialTomas = await DatabaseHelper.instance.getHistorialTomas();
 
-    // =========================================================
-    // PROGRAMACIÓN DEL RECORDATORIO DIARIO DE SÍNTOMAS
-    // =========================================================
-    await NotificacionesService.programarRecordatorioDiarioSintomas();
+      final citasData = await DatabaseHelper.instance.getCitas();
+      _citas = citasData.map((c) => CitaMedica.fromMap(c)).toList();
 
-    // =========================================================
-    // LÓGICA DE RENOVACIÓN AUTOMÁTICA DE CITAS MENSUALES
-    // =========================================================
-    bool huboCambios = false;
-    final ahora = DateTime.now();
+      // Las notificaciones son secundarias: nunca bloquean la carga local.
+      try {
+        await NotificacionesService.programarRecordatorioDiarioSintomas();
+      } catch (e) {
+        debugPrint('No se pudo programar el recordatorio diario: $e');
+      }
 
-    for (var cita in _citas) {
-      if (cita.repeticion == 'mensual') {
-        final fechaCita = DateTime.parse(cita.fechaHora);
-        
-        if (fechaCita.isBefore(ahora)) {
-          final proximaFecha = DateTime(
-            fechaCita.year,
-            fechaCita.month + 1,
-            fechaCita.day,
-            fechaCita.hour,
-            fechaCita.minute,
-          );
+      bool huboCambios = false;
+      final ahora = DateTime.now();
 
-          final nuevaCita = CitaMedica(
-            titulo: cita.titulo,
-            medico: cita.medico,
-            lugar: cita.lugar,
-            notas: cita.notas,
-            fechaHora: proximaFecha.toIso8601String(),
-            repeticion: 'mensual', 
-          );
-          
-          final nuevoId = await DatabaseHelper.instance.insertCita(nuevaCita.toMap());
-          
-          if (proximaFecha.isAfter(ahora)) {
+      for (var cita in _citas) {
+        if (cita.repeticion != 'mensual') continue;
+
+        final fechaCita = DateTime.tryParse(cita.fechaHora);
+        if (fechaCita == null || !fechaCita.isBefore(ahora)) continue;
+
+        final proximaFecha = DateTime(
+          fechaCita.year,
+          fechaCita.month + 1,
+          fechaCita.day,
+          fechaCita.hour,
+          fechaCita.minute,
+        );
+
+        final nuevaCita = CitaMedica(
+          titulo: cita.titulo,
+          medico: cita.medico,
+          lugar: cita.lugar,
+          notas: cita.notas,
+          fechaHora: proximaFecha.toIso8601String(),
+          repeticion: 'mensual',
+        );
+
+        final nuevoId =
+            await DatabaseHelper.instance.insertCita(nuevaCita.toMap());
+
+        if (proximaFecha.isAfter(ahora)) {
+          try {
             await NotificacionesService.programarRecordatorioCita(
               idCita: nuevoId,
               titulo: nuevaCita.titulo,
               fechaHoraCita: proximaFecha,
             );
+          } catch (e) {
+            debugPrint('No se pudo programar la cita: $e');
           }
-
-          final citaViejaActualizada = CitaMedica(
-            id: cita.id,
-            titulo: cita.titulo,
-            medico: cita.medico,
-            lugar: cita.lugar,
-            notas: cita.notas,
-            fechaHora: cita.fechaHora,
-            repeticion: 'ninguna', 
-          );
-          await DatabaseHelper.instance.updateCita(citaViejaActualizada.toMap());
-
-          huboCambios = true;
         }
+
+        final citaViejaActualizada = CitaMedica(
+          id: cita.id,
+          titulo: cita.titulo,
+          medico: cita.medico,
+          lugar: cita.lugar,
+          notas: cita.notas,
+          fechaHora: cita.fechaHora,
+          repeticion: 'ninguna',
+        );
+        await DatabaseHelper.instance.updateCita(citaViejaActualizada.toMap());
+
+        huboCambios = true;
       }
-    }
 
-    if (huboCambios) {
-      final citasActualizadas = await DatabaseHelper.instance.getCitas();
-      _citas = citasActualizadas.map((c) => CitaMedica.fromMap(c)).toList();
+      if (huboCambios) {
+        final citasActualizadas = await DatabaseHelper.instance.getCitas();
+        _citas = citasActualizadas.map((c) => CitaMedica.fromMap(c)).toList();
+      }
+    } catch (e, stackTrace) {
+      debugPrint('Error cargando datos locales: $e');
+      debugPrint('$stackTrace');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   Future<bool> verificarPin(String pinIngresado) async {
@@ -126,14 +136,22 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> actualizarConfiguracion(CuidadorConfig nuevaConfig) async {
-    await DatabaseHelper.instance.actualizarCuidadorConfig(nuevaConfig);
-    await cargarDatos();
+    final configConSync = nuevaConfig.copyWith(
+      updatedAt: DateTime.now(),
+      isDirty: true,
+    );
+
+    await DatabaseHelper.instance.actualizarCuidadorConfig(configConSync);
+
+    _cuidadorConfig = await DatabaseHelper.instance.getCuidadorConfig();
+    notifyListeners();
   }
 
-  Future<void> registrarTomaMedicamento(int medicamentoId, {String estado = 'TOMADO_A_TIEMPO', String? horaProgramada}) async {
+  Future<void> registrarTomaMedicamento(int medicamentoId,
+      {String estado = 'TOMADO_A_TIEMPO', String? horaProgramada}) async {
     final ahora = DateTime.now().toIso8601String();
     final horaProg = horaProgramada ?? ahora;
-    
+
     await DatabaseHelper.instance.registrarToma(
       medicamentoId,
       horaProg,
@@ -145,7 +163,8 @@ class AppProvider extends ChangeNotifier {
     if (medIndex != -1) {
       final med = _medicamentos[medIndex];
       if (med.inventarioActual > 0) {
-        await DatabaseHelper.instance.actualizarInventario(med.id!, med.inventarioActual - 1);
+        await DatabaseHelper.instance
+            .actualizarInventario(med.id!, med.inventarioActual - 1);
       }
     }
 
@@ -168,30 +187,64 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<int> agregarMedicamento(Medicamento med) async {
-    final idInsertado = await DatabaseHelper.instance.insertMedicamento(med);
+    final ahora = DateTime.now();
+    final medConSync = med.copyWith(
+      updatedAt: ahora,
+      isDirty: true,
+    );
+    final idInsertado =
+        await DatabaseHelper.instance.insertMedicamento(medConSync);
     await cargarDatos();
     return idInsertado;
   }
 
   Future<void> actualizarMedicamento(Medicamento med) async {
-    await DatabaseHelper.instance.updateMedicamento(med);
+    final medConSync = med.copyWith(
+      updatedAt: DateTime.now(),
+      isDirty: true,
+    );
+    await DatabaseHelper.instance.updateMedicamento(medConSync);
     await cargarDatos();
   }
 
   Future<void> cambiarEstadoMedicamento(int id, bool activar) async {
-    int nuevoEstado = activar ? 1 : 0; 
-    await DatabaseHelper.instance.cambiarEstadoMedicamento(id, nuevoEstado);
+    final medIndex = _medicamentos.indexWhere((m) => m.id == id);
+    if (medIndex != -1) {
+      final med = _medicamentos[medIndex];
+      final medActualizado = med.copyWith(
+        estadoActivo: activar ? 1 : 0,
+        updatedAt: DateTime.now(),
+        isDirty: true,
+      );
+      await DatabaseHelper.instance.updateMedicamento(medActualizado);
+    }
     await cargarDatos();
   }
 
   Future<void> eliminarMedicamento(int id) async {
-    await DatabaseHelper.instance.deleteMedicamento(id);
+    final medIndex = _medicamentos.indexWhere((m) => m.id == id);
+    if (medIndex != -1) {
+      final med = _medicamentos[medIndex];
+      final medBorrado = med.copyWith(
+        isDeleted: true,
+        isDirty: true,
+        updatedAt: DateTime.now(),
+      );
+      await DatabaseHelper.instance
+          .updateMedicamento(medBorrado); // Soft delete
+    }
     await cargarDatos();
   }
 
   Future<void> agregarCita(CitaMedica cita) async {
-    final idInsertado = await DatabaseHelper.instance.insertCita(cita.toMap());
-    
+    final ahora = DateTime.now();
+    final citaConSync = cita.copyWith(
+      updatedAt: ahora,
+      isDirty: true,
+    );
+    final idInsertado =
+        await DatabaseHelper.instance.insertCita(citaConSync.toMap());
+
     final fechaCita = DateTime.parse(cita.fechaHora);
     if (fechaCita.isAfter(DateTime.now())) {
       await NotificacionesService.programarRecordatorioCita(
@@ -204,8 +257,12 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> actualizarCita(CitaMedica cita) async {
-    await DatabaseHelper.instance.updateCita(cita.toMap());
-    
+    final citaConSync = cita.copyWith(
+      updatedAt: DateTime.now(),
+      isDirty: true,
+    );
+    await DatabaseHelper.instance.updateCita(citaConSync.toMap());
+
     final fechaCita = DateTime.parse(cita.fechaHora);
     if (fechaCita.isAfter(DateTime.now())) {
       await NotificacionesService.programarRecordatorioCita(
@@ -218,8 +275,17 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> eliminarCita(int id) async {
-    await DatabaseHelper.instance.deleteCita(id);
+    final citaIndex = _citas.indexWhere((c) => c.id == id);
+    if (citaIndex != -1) {
+      final cita = _citas[citaIndex];
+      final citaBorrada = cita.copyWith(
+        isDeleted: true,
+        isDirty: true,
+        updatedAt: DateTime.now(),
+      );
+      await DatabaseHelper.instance
+          .updateCita(citaBorrada.toMap()); // Soft delete
+    }
     await cargarDatos();
   }
 }
-

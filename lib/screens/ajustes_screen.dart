@@ -27,7 +27,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
   @override
   void initState() {
     super.initState();
-    final config = Provider.of<AppProvider>(context, listen: false).cuidadorConfig;
+    final config =
+        Provider.of<AppProvider>(context, listen: false).cuidadorConfig;
     if (config != null) {
       _nombreCtrl.text = config.nombrePaciente;
       _edadCtrl.text = config.edadPaciente.toString();
@@ -51,38 +52,53 @@ class _AjustesScreenState extends State<AjustesScreen> {
     super.dispose();
   }
 
-  void _guardarPerfil() async {
+  Future<void> _guardarPerfil() async {
     final provider = Provider.of<AppProvider>(context, listen: false);
     final configActual = provider.cuidadorConfig;
-    if (configActual == null) return;
 
     final nuevaConfig = CuidadorConfig(
-      id: configActual.id,
-      pinHash: configActual.pinHash,
-      nombrePaciente: _nombreCtrl.text,
-      edadPaciente: int.tryParse(_edadCtrl.text) ?? 0,
-      tipoSangre: _sangreCtrl.text,
-      contactoNombre: _contactoNombreCtrl.text,
-      contactoTelefono: _contactoTelCtrl.text,
-      notasMedicas: _notasCtrl.text,
+      id: configActual?.id ?? 1,
+      pinHash: configActual?.pinHash.isNotEmpty == true
+          ? configActual!.pinHash
+          : '1234',
+      nombrePaciente: _nombreCtrl.text.trim(),
+      edadPaciente: int.tryParse(_edadCtrl.text.trim()) ?? 0,
+      tipoSangre: _sangreCtrl.text.trim(),
+      contactoNombre: _contactoNombreCtrl.text.trim(),
+      contactoTelefono: _contactoTelCtrl.text.trim(),
+      notasMedicas: _notasCtrl.text.trim(),
     );
 
-    await provider.actualizarConfiguracion(nuevaConfig);
-    if (mounted) {
+    try {
+      await provider.actualizarConfiguracion(nuevaConfig);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perfil actualizado correctamente'), backgroundColor: Colors.green),
+        const SnackBar(
+          content: Text('Perfil actualizado correctamente'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo guardar el perfil: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
 
   void _cambiarPin() async {
     final provider = Provider.of<AppProvider>(context, listen: false);
-    
+
     bool esCorrecto = await provider.verificarPin(_pinActualCtrl.text);
     if (!esCorrecto) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('El PIN actual es incorrecto'), backgroundColor: Colors.red),
+          const SnackBar(
+              content: Text('El PIN actual es incorrecto'),
+              backgroundColor: Colors.red),
         );
       }
       return;
@@ -91,7 +107,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (_nuevoPinCtrl.text.length != 4) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('El nuevo PIN debe tener 4 dígitos'), backgroundColor: Colors.orange),
+          const SnackBar(
+              content: Text('El nuevo PIN debe tener 4 dígitos'),
+              backgroundColor: Colors.orange),
         );
       }
       return;
@@ -100,10 +118,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
     await provider.cambiarPin(_nuevoPinCtrl.text);
     _pinActualCtrl.clear();
     _nuevoPinCtrl.clear();
-    
+
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN de seguridad actualizado'), backgroundColor: Colors.green),
+        const SnackBar(
+            content: Text('PIN de seguridad actualizado'),
+            backgroundColor: Colors.green),
       );
     }
   }
@@ -115,23 +135,31 @@ class _AjustesScreenState extends State<AjustesScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(children: [Icon(Icons.warning, color: Colors.red), SizedBox(width: 10), Text('Eliminar', style: TextStyle(fontSize: 18))]),
-        content: Text('¿Estás seguro de que deseas eliminar permanentemente ${med.nombre}?'),
+        title: const Row(children: [
+          Icon(Icons.warning, color: Colors.red),
+          SizedBox(width: 10),
+          Text('Eliminar', style: TextStyle(fontSize: 18))
+        ]),
+        content: Text(
+            '¿Estás seguro de que deseas eliminar permanentemente ${med.nombre}?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCELAR')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('CANCELAR')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
               Navigator.pop(ctx);
               // Asegúrate de tener el método eliminarMedicamento en tu AppProvider
-              await provider.eliminarMedicamento(med.id!); 
+              await provider.eliminarMedicamento(med.id!);
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Medicamento eliminado'), backgroundColor: Colors.red)
-                );
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Medicamento eliminado'),
+                    backgroundColor: Colors.red));
               }
             },
-            child: const Text('ELIMINAR', style: TextStyle(color: Colors.white)),
+            child:
+                const Text('ELIMINAR', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -143,17 +171,20 @@ class _AjustesScreenState extends State<AjustesScreen> {
     const Color primaryRed = Color(0xFFE53935);
 
     return DefaultTabController(
-      length: 4, 
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: primaryRed,
-          title: const Text('Modo Cuidador', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          title: const Text('Modo Cuidador',
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           iconTheme: const IconThemeData(color: Colors.white),
           bottom: const TabBar(
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.white,
-            isScrollable: true, // Recomendable para 4 pestañas o más
+            isScrollable: true,
+            tabAlignment: TabAlignment.center,
             tabs: [
               Tab(icon: Icon(Icons.medication), text: 'Recetas'),
               Tab(icon: Icon(Icons.person), text: 'Perfil'),
@@ -162,13 +193,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
             ],
           ),
         ),
-        body: TabBarView(
-          children: [
-            _buildPestanaMedicamentos(primaryRed),
-            _buildPestanaPerfil(primaryRed),
-            _buildPestanaSeguridad(primaryRed),
-            const CitasScreen(),
-          ],
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: TabBarView(
+              children: [
+                _buildPestanaMedicamentos(primaryRed),
+                _buildPestanaPerfil(primaryRed),
+                _buildPestanaSeguridad(primaryRed),
+                const CitasScreen(),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -188,69 +224,86 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   itemCount: medicamentos.length,
                   itemBuilder: (context, index) {
                     final med = medicamentos[index];
-                    final bool alertaStock = med.inventarioActual <= med.inventarioAlerta;
-                    
+                    final bool alertaStock =
+                        med.inventarioActual <= med.inventarioAlerta;
+
                     // Lee de la base de datos si está activo o pausado
-bool estaActivo = med.isActivo; 
+                    bool estaActivo = med.isActivo;
 
                     return Card(
                       color: alertaStock ? Colors.red.shade50 : Colors.white,
                       margin: const EdgeInsets.only(bottom: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                       elevation: 2,
                       child: Column(
                         children: [
                           ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            title: Text(med.nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 8),
+                            title: Text(med.nombre,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 16)),
                             subtitle: Text(
                               '${med.dosis}\nHora: ${med.horaProgramada} | Cada ${med.frecuenciaHoras}h\nStock: ${med.inventarioActual} pastillas',
                               style: const TextStyle(height: 1.4),
                             ),
-                            trailing: alertaStock 
-                              ? const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 30)
-                              : null,
+                            trailing: alertaStock
+                                ? const Icon(Icons.warning_amber_rounded,
+                                    color: Colors.orange, size: 30)
+                                : null,
                           ),
                           const Divider(height: 1),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 // SECCIÓN IZQUIERDA: Switch Activar/Desactivar
                                 Row(
                                   children: [
-                                    const Text('Activo:', style: TextStyle(fontSize: 13, color: Colors.grey, fontWeight: FontWeight.bold)),
+                                    const Text('Activo:',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            color: Colors.grey,
+                                            fontWeight: FontWeight.bold)),
                                     Switch(
-  value: estaActivo,
-  activeColor: Colors.green,
-  onChanged: (valor) {
-    // ¡Ahora sí llama a la base de datos para encender o apagar!
-    provider.cambiarEstadoMedicamento(med.id!, valor);
-  },
-),
+                                      value: estaActivo,
+                                      activeColor: Colors.green,
+                                      onChanged: (valor) {
+                                        // ¡Ahora sí llama a la base de datos para encender o apagar!
+                                        provider.cambiarEstadoMedicamento(
+                                            med.id!, valor);
+                                      },
+                                    ),
                                   ],
                                 ),
                                 // SECCIÓN DERECHA: Botones Editar y Eliminar
                                 Row(
                                   children: [
                                     IconButton(
-                                      icon: const Icon(Icons.edit_outlined, color: Colors.blue),
+                                      icon: const Icon(Icons.edit_outlined,
+                                          color: Colors.blue),
                                       tooltip: 'Editar receta',
                                       onPressed: () {
                                         Navigator.push(
                                           context,
                                           MaterialPageRoute(
                                             // Se asume que AgregarMedicamentoScreen acepta un medicamento por parámetro para editar
-                                            builder: (_) => AgregarMedicamentoScreen(medicamento: med), 
+                                            builder: (_) =>
+                                                AgregarMedicamentoScreen(
+                                                    medicamento: med),
                                           ),
                                         );
                                       },
                                     ),
                                     IconButton(
-                                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                      icon: const Icon(Icons.delete_outline,
+                                          color: Colors.red),
                                       tooltip: 'Eliminar receta',
-                                      onPressed: () => _confirmarEliminacion(context, med),
+                                      onPressed: () =>
+                                          _confirmarEliminacion(context, med),
                                     ),
                                   ],
                                 ),
@@ -271,12 +324,18 @@ bool estaActivo = med.isActivo;
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: color,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               icon: const Icon(Icons.add, color: Colors.white),
-              label: const Text('AÑADIR MEDICAMENTO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              label: const Text('AÑADIR MEDICAMENTO',
+                  style: TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
               onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const AgregarMedicamentoScreen()));
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const AgregarMedicamentoScreen()));
               },
             ),
           ),
@@ -291,25 +350,49 @@ bool estaActivo = med.isActivo;
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Datos del Paciente', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Datos del Paciente',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
-          TextField(controller: _nombreCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-          TextField(controller: _edadCtrl, decoration: const InputDecoration(labelText: 'Edad'), keyboardType: TextInputType.number),
-          TextField(controller: _sangreCtrl, decoration: const InputDecoration(labelText: 'Tipo de Sangre')),
+          TextField(
+              controller: _nombreCtrl,
+              decoration: const InputDecoration(labelText: 'Nombre')),
+          TextField(
+              controller: _edadCtrl,
+              decoration: const InputDecoration(labelText: 'Edad'),
+              keyboardType: TextInputType.number),
+          TextField(
+              controller: _sangreCtrl,
+              decoration: const InputDecoration(labelText: 'Tipo de Sangre')),
           const SizedBox(height: 20),
-          const Text('Contacto de Emergencia', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Contacto de Emergencia',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
-          TextField(controller: _contactoNombreCtrl, decoration: const InputDecoration(labelText: 'Nombre del Contacto')),
-          TextField(controller: _contactoTelCtrl, decoration: const InputDecoration(labelText: 'Teléfono (Ej: +593...)'), keyboardType: TextInputType.phone),
+          TextField(
+              controller: _contactoNombreCtrl,
+              decoration:
+                  const InputDecoration(labelText: 'Nombre del Contacto')),
+          TextField(
+              controller: _contactoTelCtrl,
+              decoration:
+                  const InputDecoration(labelText: 'Teléfono (Ej: +593...)'),
+              keyboardType: TextInputType.phone),
           const SizedBox(height: 20),
-          const Text('Información Médica', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Información Médica',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
-          TextField(controller: _notasCtrl, decoration: const InputDecoration(labelText: 'Notas / Alergias'), maxLines: 3),
+          TextField(
+              controller: _notasCtrl,
+              decoration: const InputDecoration(labelText: 'Notas / Alergias'),
+              maxLines: 3),
           const SizedBox(height: 30),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: color, padding: const EdgeInsets.symmetric(vertical: 14)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: color,
+                padding: const EdgeInsets.symmetric(vertical: 14)),
             onPressed: _guardarPerfil,
-            child: const Text('GUARDAR CAMBIOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text('GUARDAR CAMBIOS',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -324,16 +407,35 @@ bool estaActivo = med.isActivo;
         children: [
           const Icon(Icons.lock_outline, size: 60, color: Colors.grey),
           const SizedBox(height: 20),
-          const Text('Cambiar PIN de Acceso', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Cambiar PIN de Acceso',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          TextField(controller: _pinActualCtrl, decoration: const InputDecoration(labelText: 'PIN Actual', border: OutlineInputBorder()), keyboardType: TextInputType.number, obscureText: true, maxLength: 4),
+          TextField(
+              controller: _pinActualCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'PIN Actual', border: OutlineInputBorder()),
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4),
           const SizedBox(height: 10),
-          TextField(controller: _nuevoPinCtrl, decoration: const InputDecoration(labelText: 'Nuevo PIN (4 dígitos)', border: OutlineInputBorder()), keyboardType: TextInputType.number, obscureText: true, maxLength: 4),
+          TextField(
+              controller: _nuevoPinCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'Nuevo PIN (4 dígitos)',
+                  border: OutlineInputBorder()),
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4),
           const SizedBox(height: 20),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: color, padding: const EdgeInsets.symmetric(vertical: 14)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: color,
+                padding: const EdgeInsets.symmetric(vertical: 14)),
             onPressed: _cambiarPin,
-            child: const Text('ACTUALIZAR PIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text('ACTUALIZAR PIN',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),

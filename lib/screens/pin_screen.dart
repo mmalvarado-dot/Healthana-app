@@ -16,15 +16,23 @@ class _PinScreenState extends State<PinScreen> {
   final TextEditingController _pinController = TextEditingController();
   bool _isError = false;
 
-  void _verificarPin() async {
+  Future<void> _verificarPin() async {
     final provider = Provider.of<AppProvider>(context, listen: false);
+    final pin = _pinController.text.trim();
+
+    if (pin.length != 4) {
+      setState(() => _isError = true);
+      return;
+    }
+
     // Verificamos en la base de datos si el PIN es correcto
-    final esValido = await provider.verificarPin(_pinController.text);
+    final esValido = await provider.verificarPin(pin);
 
     if (esValido) {
       // Leemos las preferencias para saber si es la primera vez que entra al modo cuidador
       final prefs = await SharedPreferences.getInstance();
-      final vistoTutorialCuidador = prefs.getBool('vistoTutorialCuidador') ?? false;
+      final vistoTutorialCuidador =
+          prefs.getBool('vistoTutorialCuidador') ?? false;
 
       if (!mounted) return;
 
@@ -38,7 +46,8 @@ class _PinScreenState extends State<PinScreen> {
         // SI ES SU PRIMERA VEZ: Vamos al tutorial del Cuidador
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const TutorialCuidadorScreen()),
+          MaterialPageRoute(
+              builder: (context) => const TutorialCuidadorScreen()),
         );
       }
     } else {
@@ -79,7 +88,8 @@ class _PinScreenState extends State<PinScreen> {
               style: const TextStyle(fontSize: 32, letterSpacing: 16),
               decoration: InputDecoration(
                 hintText: '****',
-                errorText: _isError ? 'PIN incorrecto. Intente de nuevo.' : null,
+                errorText:
+                    _isError ? 'PIN incorrecto. Intente de nuevo.' : null,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../database/database_helper.dart';
 import '../providers/app_provider.dart';
 import '../main.dart';
+import '../screens/alarma_screen.dart';
+import 'voz_service.dart';
 
 class NotificacionesService {
   static const int idRecordatorioSintomas = 88888;
@@ -37,12 +39,14 @@ class NotificacionesService {
           label: 'Tomar Ahora',
           color: Colors.green,
           autoDismissible: true,
+          actionType: ActionType.SilentAction,
         ),
         NotificationActionButton(
           key: 'SNOOZE',
           label: 'Posponer 15 min',
           color: Colors.orange,
           autoDismissible: true,
+          actionType: ActionType.SilentAction,
         ),
       ],
     );
@@ -51,6 +55,25 @@ class NotificacionesService {
   // 2. Cancelar la alarma de un medicamento
   static Future<void> cancelarAlarmaMedicamento(int idMedicamento) async {
     await AwesomeNotifications().cancel(idMedicamento);
+  }
+
+  static Future<void> _mostrarConfirmacion({
+    required String titulo,
+    required String mensaje,
+    required String mensajeVoz,
+  }) async {
+    await VozService.hablar(mensajeVoz);
+
+    final context = MyApp.navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$titulo. $mensaje'),
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   // 3. Programar recordatorios para Citas Médicas
@@ -69,6 +92,12 @@ class NotificacionesService {
           body:
               'Mañana tienes la cita: $titulo a las ${fechaHoraCita.hour.toString().padLeft(2, '0')}:${fechaHoraCita.minute.toString().padLeft(2, '0')}.',
           category: NotificationCategory.Reminder,
+          payload: {
+            'tipo': 'recordatorio_cita',
+            'titulo': titulo,
+            'mensaje':
+                'Mañana tienes la cita: $titulo a las ${fechaHoraCita.hour.toString().padLeft(2, '0')}:${fechaHoraCita.minute.toString().padLeft(2, '0')}.',
+          },
         ),
         schedule: NotificationCalendar.fromDate(date: recordatorio24h),
       );
@@ -82,7 +111,15 @@ class NotificacionesService {
           channelKey: 'appointment_channel',
           title: 'Cita Médica Próxima 🚨',
           body: 'En 2 horas tienes la cita: $titulo. ¡Prepárate!',
-          category: NotificationCategory.Reminder,
+          category: NotificationCategory.Alarm,
+          wakeUpScreen: true,
+          fullScreenIntent: true,
+          criticalAlert: true,
+          payload: {
+            'tipo': 'alarma_cita',
+            'titulo': titulo,
+            'mensaje': 'En 2 horas tienes la cita: $titulo.',
+          },
         ),
         schedule: NotificationCalendar.fromDate(date: recordatorio2h),
       );
@@ -101,7 +138,8 @@ class NotificacionesService {
         id: idRecordatorioSintomas,
         channelKey: 'symptom_channel',
         title: '¿Cómo te sentiste hoy? 😊',
-        body: 'Tómate un segundo para registrar cómo te has sentido. ¡Tu salud es importante!',
+        body:
+            'Tómate un segundo para registrar cómo te has sentido. ¡Tu salud es importante!',
         category: NotificationCategory.Reminder,
         payload: {
           'tipo': 'sintoma_diario',
@@ -125,6 +163,139 @@ class NotificacionesService {
     await AwesomeNotifications().cancel(idRecordatorioSintomas);
   }
 
+  static Future<void> _procesarTomaMedicamento(
+    int medId,
+    String horaProgramadaStr,
+    bool esRetrasado,
+  ) async {
+    await VozService.detener();
+
+    final estado = esRetrasado ? 'RETRASO' : 'TOMADO_A_TIEMPO';
+    final ahora = DateTime.now().toIso8601String();
+
+    await DatabaseHelper.instance
+        .registrarToma(medId, horaProgramadaStr, ahora, estado);
+
+    final meds = await DatabaseHelper.instance.getMedicamentos();
+    try {
+      final medicamento = meds.firstWhere((m) => m.id == medId);
+
+      if (medicamento.inventarioActual > 0) {
+        await DatabaseHelper.instance
+            .actualizarInventario(medId, medicamento.inventarioActual - 1);
+      }
+
+      final horaAnterior =
+          DateTime.tryParse(horaProgramadaStr) ?? DateTime.now();
+      final proximaToma =
+          horaAnterior.add(Duration(hours: medicamento.frecuenciaHoras));
+
+      await programarAlarmaMedicamento(
+        idMedicamento: medId,
+        nombreMedicamento: medicamento.nombre,
+        horaProgramada: proximaToma,
+      );
+
+      await _mostrarConfirmacion(
+        titulo: 'Toma registrada',
+        mensaje: 'Se confirmó la toma de ${medicamento.nombre}.',
+        mensajeVoz: 'Toma registrada correctamente.',
+      );
+    } catch (_) {
+      await _mostrarConfirmacion(
+        titulo: 'Toma registrada',
+        mensaje: 'La toma quedó registrada correctamente.',
+        mensajeVoz: 'Toma registrada correctamente.',
+      );
+    }
+  }
+
+  static Future<void> _procesarPosponerMedicamento(
+    int medId,
+    String horaProgramadaStr,
+  ) async {
+    await VozService.detener();
+
+    final nuevaHora = DateTime.now().add(const Duration(minutes: 15));
+
+    await AwesomeNotifications().createNotification(
+      content: NotificationContent(
+        id: medId,
+        channelKey: 'medication_channel',
+        title: 'Toma pospuesta',
+        body:
+            'Nueva alarma a las ${nuevaHora.hour.toString().padLeft(2, '0')}:${nuevaHora.minute.toString().padLeft(2, '0')}.',
+        category: NotificationCategory.Alarm,
+        wakeUpScreen: true,
+        fullScreenIntent: true,
+        criticalAlert: true,
+        payload: {
+          'medicamentoId': medId.toString(),
+          'horaProgramada': horaProgramadaStr,
+          'retrasado': 'true',
+        },
+      ),
+      schedule: NotificationCalendar.fromDate(date: nuevaHora),
+      actionButtons: [
+        NotificationActionButton(
+            key: 'TAKE_NOW', label: 'Tomar Ahora', color: Colors.green),
+        NotificationActionButton(
+            key: 'SNOOZE', label: 'Posponer 15 min más', color: Colors.orange),
+      ],
+    );
+
+    await _mostrarConfirmacion(
+      titulo: 'Toma pospuesta',
+      mensaje:
+          'Nueva alarma a las ${nuevaHora.hour.toString().padLeft(2, '0')}:${nuevaHora.minute.toString().padLeft(2, '0')}.',
+      mensajeVoz:
+          'Toma pospuesta quince minutos, hasta las ${nuevaHora.hour.toString().padLeft(2, '0')} ${nuevaHora.minute.toString().padLeft(2, '0')}.',
+    );
+  }
+
+  // Escucha cuándo la notificación ya apareció en el teléfono.
+  // Las alarmas críticas repiten la voz hasta 5 minutos.
+  @pragma("vm:entry-point")
+  static Future<void> onNotificationDisplayedMethod(
+      ReceivedNotification receivedNotification) async {
+    final payload = receivedNotification.payload ?? {};
+
+    if (payload['tipo'] == 'sintoma_diario') {
+      await VozService.hablar('Es hora de registrar cómo te sentiste hoy.');
+      return;
+    }
+
+    if (payload['tipo'] == 'recordatorio_cita') {
+      final titulo = payload['titulo'] ?? 'Cita médica mañana';
+      final mensaje = payload['mensaje'] ?? 'Tienes una cita mañana.';
+      await VozService.hablar('$titulo. $mensaje');
+      return;
+    }
+
+    if (payload['tipo'] == 'alarma_cita') {
+      final titulo = payload['titulo'] ?? 'Cita médica próxima';
+      final mensaje = payload['mensaje'] ?? 'Tienes una cita próxima.';
+      await VozService.hablarRepetido('$titulo. $mensaje');
+      return;
+    }
+
+    if (payload.containsKey('medicamentoId')) {
+      final medId = int.tryParse(payload['medicamentoId']?.toString() ?? '');
+      String nombreMedicamento = 'tu medicamento';
+
+      if (medId != null) {
+        try {
+          final medicamentos = await DatabaseHelper.instance.getMedicamentos();
+          final medicamento = medicamentos.firstWhere((med) => med.id == medId);
+          nombreMedicamento = medicamento.nombre;
+        } catch (_) {}
+      }
+
+      await VozService.hablarRepetido(
+          'Es hora de tomar tu medicamento: $nombreMedicamento.');
+    }
+  }
+
   // 5. Escuchador de acciones en notificaciones
   @pragma("vm:entry-point")
   static Future<void> onActionReceivedMethod(
@@ -133,10 +304,34 @@ class NotificacionesService {
 
     // --- ACCIÓN: REDIRECCIÓN A SÍNTOMAS ---
     if (payload != null && payload['tipo'] == 'sintoma_diario') {
+      await VozService.hablar('Es hora de registrar cómo te sentiste hoy.');
       final context = MyApp.navigatorKey.currentContext;
       if (context != null) {
         Provider.of<AppProvider>(context, listen: false).cambiarPestana(1);
         Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+      return;
+    }
+
+    // --- ALARMA DE CITA ---
+    if (payload != null && payload['tipo'] == 'alarma_cita') {
+      await VozService.detener();
+
+      final titulo = payload['titulo'] ?? 'Cita médica próxima';
+      final mensaje = payload['mensaje'] ?? 'Tienes una cita próxima.';
+      await VozService.hablar('$titulo. $mensaje');
+
+      final context = MyApp.navigatorKey.currentContext;
+      if (context != null) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AlarmaScreen(
+              titulo: titulo,
+              mensaje: mensaje,
+              tipo: 'cita',
+            ),
+          ),
+        );
       }
       return;
     }
@@ -149,65 +344,54 @@ class NotificacionesService {
     final bool esRetrasado = payload['retrasado'] == 'true';
 
     if (receivedAction.buttonKeyPressed == 'TAKE_NOW') {
-      final estado = esRetrasado ? 'RETRASO' : 'TOMADO_A_TIEMPO';
-      final ahora = DateTime.now().toIso8601String();
-
-      // 1. Registrar la toma en BD
-      await DatabaseHelper.instance
-          .registrarToma(medId, horaProgramadaStr, ahora, estado);
-
-      // 2. Actualizar inventario y programar la siguiente alarma
-      final meds = await DatabaseHelper.instance.getMedicamentos();
-      try {
-        final medicamento = meds.firstWhere((m) => m.id == medId);
-        
-        if (medicamento.inventarioActual > 0) {
-          await DatabaseHelper.instance.actualizarInventario(
-              medId, medicamento.inventarioActual - 1);
-        }
-
-        // 3. Programar la siguiente toma según la frecuencia (ej: cada 8 horas)
-        final DateTime horaAnterior = DateTime.tryParse(horaProgramadaStr) ?? DateTime.now();
-        final DateTime proximaToma = horaAnterior.add(Duration(hours: medicamento.frecuenciaHoras));
-
-        await programarAlarmaMedicamento(
-          idMedicamento: medId,
-          nombreMedicamento: medicamento.nombre,
-          horaProgramada: proximaToma,
-        );
-      } catch (e) {
-        // En caso de que el medicamento haya sido eliminado
-      }
-    } else if (receivedAction.buttonKeyPressed == 'SNOOZE') {
-      final nuevaHora = DateTime.now().add(const Duration(minutes: 15));
-
-      await AwesomeNotifications().createNotification(
-        content: NotificationContent(
-          id: medId,
-          channelKey: 'medication_channel',
-          title: 'Medicamento Pospuesto',
-          body:
-              'Debías tomar ${receivedAction.body?.replaceAll('Es hora de tomar: ', '') ?? 'tu medicina'}. ¡No lo olvides!',
-          category: NotificationCategory.Alarm,
-          wakeUpScreen: true,
-          fullScreenIntent: true,
-          criticalAlert: true,
-          payload: {
-            'medicamentoId': medId.toString(),
-            'horaProgramada': horaProgramadaStr,
-            'retrasado': 'true',
-          },
-        ),
-        schedule: NotificationCalendar.fromDate(date: nuevaHora),
-        actionButtons: [
-          NotificationActionButton(
-              key: 'TAKE_NOW', label: 'Tomar Ahora', color: Colors.green),
-          NotificationActionButton(
-              key: 'SNOOZE',
-              label: 'Posponer 15 min más',
-              color: Colors.orange),
-        ],
+      await _procesarTomaMedicamento(
+        medId,
+        horaProgramadaStr,
+        esRetrasado,
       );
+    } else if (receivedAction.buttonKeyPressed == 'SNOOZE') {
+      await _procesarPosponerMedicamento(
+        medId,
+        horaProgramadaStr,
+      );
+    } else {
+      String nombreMedicamento = 'tu medicamento';
+      try {
+        final medicamentos = await DatabaseHelper.instance.getMedicamentos();
+        final medicamento = medicamentos.firstWhere((med) => med.id == medId);
+        nombreMedicamento = medicamento.nombre;
+      } catch (_) {}
+
+      await VozService.hablar(
+          'Es hora de tomar tu medicamento: $nombreMedicamento.');
+
+      final context = MyApp.navigatorKey.currentContext;
+      if (context != null && context.mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AlarmaScreen(
+              titulo: '¡Hora de tu medicamento!',
+              mensaje: 'Es hora de tomar: $nombreMedicamento',
+              tipo: 'medicamento',
+              alTomar: () async {
+                await _procesarTomaMedicamento(
+                  medId,
+                  horaProgramadaStr,
+                  esRetrasado,
+                );
+                if (context.mounted) Navigator.of(context).pop();
+              },
+              alPosponer: () async {
+                await _procesarPosponerMedicamento(
+                  medId,
+                  horaProgramadaStr,
+                );
+                if (context.mounted) Navigator.of(context).pop();
+              },
+            ),
+          ),
+        );
+      }
     }
   }
 }

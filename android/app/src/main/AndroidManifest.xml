@@ -4,6 +4,7 @@
 <uses-permission android:name="android.permission.CALL_PHONE"/>
 <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
 <!--  Notificaciones (awesome_notifications)  -->
 <!--  POST_NOTIFICATIONS es obligatorio en Android 13+ para mostrar notificaciones  -->
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>

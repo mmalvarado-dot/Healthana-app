@@ -5,12 +5,18 @@ class CaritaUtils {
   /// 1 = Muy bien ... 5 = Muy mal (mismo orden que la pantalla de síntomas)
   static String etiqueta(int caritaId) {
     switch (caritaId) {
-      case 1: return 'Muy bien';
-      case 2: return 'Bien';
-      case 3: return 'Regular';
-      case 4: return 'Mal';
-      case 5: return 'Muy mal';
-      default: return 'Registrado';
+      case 1:
+        return 'Muy bien';
+      case 2:
+        return 'Bien';
+      case 3:
+        return 'Regular';
+      case 4:
+        return 'Mal';
+      case 5:
+        return 'Muy mal';
+      default:
+        return 'Registrado';
     }
   }
 }
@@ -39,7 +45,8 @@ class TomaUtils {
     'hora_toma',
   ];
 
-  static bool _tieneValor(dynamic v) => v != null && v.toString().trim().isNotEmpty;
+  static bool _tieneValor(dynamic v) =>
+      v != null && v.toString().trim().isNotEmpty;
 
   static dynamic _valor(dynamic toma, List<String> llaves) {
     if (toma is! Map) return null;
@@ -86,7 +93,8 @@ class TomaUtils {
   /// Acepta fecha completa o solo "HH:mm" (en ese caso usa el día de la toma real).
   static DateTime? programada(dynamic toma) {
     final v = _valor(toma, _llavesProgramada) ??
-        _valorParecido(toma, ['program', 'prev', 'agend', 'esperad', 'asignad']) ??
+        _valorParecido(
+            toma, ['program', 'prev', 'agend', 'esperad', 'asignad']) ??
         _valorParecido(toma, ['hora', 'fecha', 'horario'],
             excluye: ['real', 'tomad', 'registro', 'creac', 'estado']);
     if (v == null) return null;
@@ -95,22 +103,31 @@ class TomaUtils {
     final iso = DateTime.tryParse(texto);
     if (iso != null) return iso.toLocal();
 
-    final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(texto);
+    final m =
+        RegExp(r'(\d{1,2})[:.]?(\d{2})?\s*(AM|PM|am|pm)?').firstMatch(texto);
     final r = real(toma);
     if (m != null && r != null) {
+      var hora = int.tryParse(m.group(1) ?? '') ?? r.hour;
+      final minuto = int.tryParse(m.group(2) ?? '0') ?? 0;
+      final periodo = m.group(3)?.toLowerCase();
+
+      if (periodo == 'pm' && hora < 12) hora += 12;
+      if (periodo == 'am' && hora == 12) hora = 0;
+
       return DateTime(
         r.year,
         r.month,
         r.day,
-        int.parse(m.group(1)!),
-        int.parse(m.group(2)!),
+        hora,
+        minuto,
       );
     }
     return null;
   }
 
   /// Fecha para saber a qué mes pertenece la toma.
-  static DateTime? fechaReferencia(dynamic toma) => programada(toma) ?? real(toma);
+  static DateTime? fechaReferencia(dynamic toma) =>
+      programada(toma) ?? real(toma);
 
   /// Minutos de retraso respecto a la hora programada.
   /// 0 si se tomó a la hora o antes. null si faltan datos.

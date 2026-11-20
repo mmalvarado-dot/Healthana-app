@@ -8,7 +8,7 @@ import 'services/notificaciones_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Inicializa el formato de fechas en español
   await initializeDateFormatting('es', null);
 
@@ -21,7 +21,8 @@ void main() async {
         channelGroupKey: 'medication_alarms',
         channelKey: 'medication_channel',
         channelName: 'Alarmas de Medicación',
-        channelDescription: 'Notificaciones a pantalla completa para tomar medicamentos',
+        channelDescription:
+            'Notificaciones a pantalla completa para tomar medicamentos',
         defaultColor: const Color(0xFFE53935),
         ledColor: Colors.white,
         importance: NotificationImportance.Max,
@@ -48,7 +49,8 @@ void main() async {
         channelGroupKey: 'symptom_reminders',
         channelKey: 'symptom_channel',
         channelName: 'Recordatorio de Síntomas',
-        channelDescription: 'Aviso diario para registrar estado de ánimo y síntomas',
+        channelDescription:
+            'Aviso diario para registrar estado de ánimo y síntomas',
         defaultColor: const Color(0xFF4CAF50),
         ledColor: Colors.green,
         importance: NotificationImportance.High,
@@ -84,7 +86,8 @@ void main() async {
 }
 
 class MyApp extends StatefulWidget {
-  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   const MyApp({super.key});
 
@@ -100,6 +103,8 @@ class _MyAppState extends State<MyApp> {
     // Listener de acciones al tocar las notificaciones
     AwesomeNotifications().setListeners(
       onActionReceivedMethod: NotificacionesService.onActionReceivedMethod,
+      onNotificationDisplayedMethod:
+          NotificacionesService.onNotificationDisplayedMethod,
     );
 
     // Solicitar todos los permisos necesarios (Alarmas precisas, Sonido, Alertas críticas)
@@ -124,7 +129,7 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp(
       navigatorKey: MyApp.navigatorKey,
       title: 'HEALTHANA',
-      debugShowCheckedModeBanner: false, 
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFFE53935),

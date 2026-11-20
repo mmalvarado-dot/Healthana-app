@@ -14,8 +14,18 @@ class HistorialScreen extends StatefulWidget {
 
 class _HistorialScreenState extends State<HistorialScreen> {
   static const List<String> _meses = [
-    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+    "Enero",
+    "Febrero",
+    "Marzo",
+    "Abril",
+    "Mayo",
+    "Junio",
+    "Julio",
+    "Agosto",
+    "Septiembre",
+    "Octubre",
+    "Noviembre",
+    "Diciembre",
   ];
 
   // Mes que se está viendo (por defecto, el mes actual)
@@ -63,34 +73,52 @@ class _HistorialScreenState extends State<HistorialScreen> {
   // 1 = Muy bien ... 5 = Muy mal
   String _etiquetaCarita(int caritaId) {
     switch (caritaId) {
-      case 1: return "Muy bien";
-      case 2: return "Bien";
-      case 3: return "Regular";
-      case 4: return "Mal";
-      case 5: return "Muy mal";
-      default: return "Registrado";
+      case 1:
+        return "Muy bien";
+      case 2:
+        return "Bien";
+      case 3:
+        return "Regular";
+      case 4:
+        return "Mal";
+      case 5:
+        return "Muy mal";
+      default:
+        return "Registrado";
     }
   }
 
   String _emojiCarita(int caritaId) {
     switch (caritaId) {
-      case 1: return "🤩";
-      case 2: return "🙂";
-      case 3: return "😐";
-      case 4: return "🤒";
-      case 5: return "😫";
-      default: return "📝";
+      case 1:
+        return "🤩";
+      case 2:
+        return "🙂";
+      case 3:
+        return "😐";
+      case 4:
+        return "🤒";
+      case 5:
+        return "😫";
+      default:
+        return "📝";
     }
   }
 
   Color _colorCarita(int caritaId) {
     switch (caritaId) {
-      case 1: return const Color(0xFF00897B);
-      case 2: return const Color(0xFF43A047);
-      case 3: return const Color(0xFFEF8F00);
-      case 4: return const Color(0xFFD84315);
-      case 5: return const Color(0xFFB71C1C);
-      default: return Colors.grey;
+      case 1:
+        return const Color(0xFF00897B);
+      case 2:
+        return const Color(0xFF43A047);
+      case 3:
+        return const Color(0xFFEF8F00);
+      case 4:
+        return const Color(0xFFD84315);
+      case 5:
+        return const Color(0xFFB71C1C);
+      default:
+        return Colors.grey;
     }
   }
 
@@ -106,7 +134,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
     }
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(mensajeError), backgroundColor: Colors.redAccent),
+        SnackBar(
+            content: Text(mensajeError), backgroundColor: Colors.redAccent),
       );
     }
   }
@@ -117,7 +146,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
     if (tel.isEmpty || tel == "--" || tel == "Sin registrar") {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Aún no has registrado el número de teléfono del contacto de emergencia."),
+          content: Text(
+              "Aún no has registrado el número de teléfono del contacto de emergencia."),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -195,12 +225,14 @@ class _HistorialScreenState extends State<HistorialScreen> {
     // Cuando todo funcione, puedes borrar estas 4 líneas y la variable _yaImprimio.
     if (!_yaImprimio && provider.historialTomas.isNotEmpty) {
       _yaImprimio = true;
-      debugPrint('DATOS_TOMA => ${TomaUtils.diagnostico(provider.historialTomas.first)}');
+      debugPrint(
+          'DATOS_TOMA => ${TomaUtils.diagnostico(provider.historialTomas.first)}');
     }
 
     // Solo los datos del mes seleccionado
     final tomas = provider.historialTomas
-        .where((t) => _esDelMes(TomaUtils.fechaReferencia(t)?.toIso8601String()))
+        .where(
+            (t) => _esDelMes(TomaUtils.fechaReferencia(t)?.toIso8601String()))
         .toList();
 
     // Síntomas del mes, del más reciente al más antiguo
@@ -210,8 +242,7 @@ class _HistorialScreenState extends State<HistorialScreen> {
       ..sort((a, b) => b.fechaHora.compareTo(a.fechaHora));
 
     final int totalTomas = tomas.length;
-    final int tomasATiempo =
-        tomas.where((t) => TomaUtils.esATiempo(t)).length;
+    final int tomasATiempo = tomas.where((t) => TomaUtils.esATiempo(t)).length;
     final double? adherenciaPct =
         totalTomas == 0 ? null : (tomasATiempo / totalTomas) * 100;
     final String adherencia =
@@ -224,8 +255,7 @@ class _HistorialScreenState extends State<HistorialScreen> {
         .toSet()
         .length;
 
-    final retrasos =
-        tomas.where((t) => !TomaUtils.esATiempo(t)).toList();
+    final retrasos = tomas.where((t) => !TomaUtils.esATiempo(t)).toList();
 
     void exportarPdf() {
       PdfService.generarYCompartirPDF(
@@ -243,7 +273,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
         child: provider.isLoading
             ? const Center(child: CircularProgressIndicator(color: Colors.red))
             : SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 20.0, vertical: 10.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -253,26 +284,21 @@ class _HistorialScreenState extends State<HistorialScreen> {
                     const SizedBox(height: 12),
                     _buildSelectorMes(),
                     const SizedBox(height: 20),
-
                     _buildPatientInfoCard(config),
                     const SizedBox(height: 20),
-
                     _buildSectionTitle("CONTACTO DE EMERGENCIA"),
                     _buildEmergencyContactCard(config),
                     const SizedBox(height: 20),
-
                     _buildSectionTitle("INFORMACIÓN MÉDICA"),
                     _buildMedicalInfoCard(config),
                     const SizedBox(height: 20),
-
                     _buildSectionTitle("RESUMEN ESTADÍSTICO"),
-                    _buildStatisticsStats(adherencia, adherenciaPct, diasConMalestar),
+                    _buildStatisticsStats(
+                        adherencia, adherenciaPct, diasConMalestar),
                     const SizedBox(height: 20),
-
                     _buildSectionTitle("RETRASOS EN MEDICACIÓN"),
                     _buildMedicationDelays(retrasos, tomas),
                     const SizedBox(height: 20),
-
                     _buildSectionTitle("SÍNTOMAS REGISTRADOS"),
                     _buildSymptomsList(sintomas),
                     const SizedBox(height: 30),
@@ -301,13 +327,17 @@ class _HistorialScreenState extends State<HistorialScreen> {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.medical_information_outlined, color: Color(0xFFA020F0), size: 18),
+                Icon(Icons.medical_information_outlined,
+                    color: Color(0xFFA020F0), size: 18),
                 SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     "HISTORIAL CLÍNICO",
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black54),
                   ),
                 ),
               ],
@@ -328,7 +358,11 @@ class _HistorialScreenState extends State<HistorialScreen> {
               children: [
                 Icon(Icons.picture_as_pdf, color: Colors.red, size: 18),
                 SizedBox(width: 8),
-                Text("Exportar PDF", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red)),
+                Text("Exportar PDF",
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.red)),
               ],
             ),
           ),
@@ -345,8 +379,16 @@ class _HistorialScreenState extends State<HistorialScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // CORREGIDO: antes decía "HELTHANA"
-            Text("HEALTHANA", style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF333333))),
-            Text("REPORTE CLÍNICO MENSUAL", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+            Text("HEALTHANA",
+                style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF333333))),
+            Text("REPORTE CLÍNICO MENSUAL",
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey)),
           ],
         ),
         Text("ID: 22839-A", style: TextStyle(fontSize: 10, color: Colors.grey)),
@@ -374,7 +416,10 @@ class _HistorialScreenState extends State<HistorialScreen> {
           ),
           Text(
             nombre,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF333333)),
+            style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF333333)),
           ),
           IconButton(
             tooltip: 'Mes siguiente',
@@ -397,10 +442,13 @@ class _HistorialScreenState extends State<HistorialScreen> {
               children: [
                 _buildLabelText("PACIENTE"),
                 Text(
-                  config?.nombrePaciente?.isNotEmpty == true ? config!.nombrePaciente! : "Sin registrar",
+                  config?.nombrePaciente?.isNotEmpty == true
+                      ? config!.nombrePaciente!
+                      : "Sin registrar",
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
                 _buildLabelText("MÉDICO TRATANTE"),
@@ -408,7 +456,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
                   children: [
                     Icon(Icons.circle, size: 8, color: Colors.grey),
                     SizedBox(width: 4),
-                    Text("Sin registrar", style: TextStyle(fontSize: 14, color: Colors.black87)),
+                    Text("Sin registrar",
+                        style: TextStyle(fontSize: 14, color: Colors.black87)),
                   ],
                 ),
               ],
@@ -420,8 +469,11 @@ class _HistorialScreenState extends State<HistorialScreen> {
             children: [
               _buildLabelText("EDAD"),
               Text(
-                config?.edadPaciente != null && config!.edadPaciente! > 0 ? "${config.edadPaciente} años" : "--",
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                config?.edadPaciente != null && config!.edadPaciente! > 0
+                    ? "${config.edadPaciente} años"
+                    : "--",
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
               _buildLabelText("TIPO DE SANGRE"),
@@ -430,8 +482,13 @@ class _HistorialScreenState extends State<HistorialScreen> {
                   const Icon(Icons.bloodtype, size: 16, color: Colors.red),
                   const SizedBox(width: 4),
                   Text(
-                    config?.tipoSangre?.isNotEmpty == true ? config!.tipoSangre! : "--",
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red),
+                    config?.tipoSangre?.isNotEmpty == true
+                        ? config!.tipoSangre!
+                        : "--",
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.red),
                   ),
                 ],
               ),
@@ -452,26 +509,37 @@ class _HistorialScreenState extends State<HistorialScreen> {
               children: [
                 _buildLabelText("NOMBRE DEL CONTACTO"),
                 Text(
-                  config?.contactoNombre?.isNotEmpty == true ? config!.contactoNombre! : "Sin registrar",
+                  config?.contactoNombre?.isNotEmpty == true
+                      ? config!.contactoNombre!
+                      : "Sin registrar",
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
                 _buildLabelText("TELÉFONO"),
                 Text(
-                  config?.contactoTelefono?.isNotEmpty == true ? config!.contactoTelefono! : "--",
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF5A4036)),
+                  config?.contactoTelefono?.isNotEmpty == true
+                      ? config!.contactoTelefono!
+                      : "--",
+                  style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF5A4036)),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 12),
           GestureDetector(
-            onTap: () => _mostrarOpcionesContacto(config?.contactoTelefono ?? ""),
+            onTap: () =>
+                _mostrarOpcionesContacto(config?.contactoTelefono ?? ""),
             child: Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.1), shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.1),
+                  shape: BoxShape.circle),
               child: const Icon(Icons.call, color: Colors.red, size: 26),
             ),
           ),
@@ -487,14 +555,17 @@ class _HistorialScreenState extends State<HistorialScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange),
+              const Icon(Icons.warning_amber_rounded,
+                  size: 16, color: Colors.orange),
               const SizedBox(width: 6),
               _buildLabelText("NOTAS / ALERGIAS"),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            config?.notasMedicas?.isNotEmpty == true ? config!.notasMedicas! : "Sin notas registradas.",
+            config?.notasMedicas?.isNotEmpty == true
+                ? config!.notasMedicas!
+                : "Sin notas registradas.",
             style: const TextStyle(fontSize: 15, color: Colors.black87),
           ),
         ],
@@ -502,11 +573,18 @@ class _HistorialScreenState extends State<HistorialScreen> {
     );
   }
 
-  Widget _buildStatisticsStats(String adherencia, double? adherenciaPct, int diasConMalestar) {
-    final String estadoSintomas =
-        diasConMalestar == 0 ? "Óptimo" : diasConMalestar < 3 ? "Regular" : "Alerta";
-    final Color colorSintomas =
-        diasConMalestar == 0 ? Colors.green : diasConMalestar < 3 ? Colors.orange : Colors.red;
+  Widget _buildStatisticsStats(
+      String adherencia, double? adherenciaPct, int diasConMalestar) {
+    final String estadoSintomas = diasConMalestar == 0
+        ? "Óptimo"
+        : diasConMalestar < 3
+            ? "Regular"
+            : "Alerta";
+    final Color colorSintomas = diasConMalestar == 0
+        ? Colors.green
+        : diasConMalestar < 3
+            ? Colors.orange
+            : Colors.red;
 
     // Color y flecha de adherencia según el porcentaje
     Color colorAdherencia = Colors.grey;
@@ -536,14 +614,17 @@ class _HistorialScreenState extends State<HistorialScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(adherencia, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                    Text(adherencia,
+                        style: const TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.w900)),
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
                         color: colorAdherencia.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Icon(iconoAdherencia, color: colorAdherencia, size: 16),
+                      child: Icon(iconoAdherencia,
+                          color: colorAdherencia, size: 16),
                     ),
                   ],
                 ),
@@ -564,17 +645,22 @@ class _HistorialScreenState extends State<HistorialScreen> {
                   children: [
                     Text(
                       diasConMalestar.toString(),
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+                      style: const TextStyle(
+                          fontSize: 24, fontWeight: FontWeight.w900),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: colorSintomas.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         estadoSintomas,
-                        style: TextStyle(color: colorSintomas, fontSize: 11, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            color: colorSintomas,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold),
                       ),
                     ),
                   ],
@@ -593,21 +679,31 @@ class _HistorialScreenState extends State<HistorialScreen> {
 
   Color _colorNivel(int nivel) {
     switch (nivel) {
-      case 0: return const Color(0xFF2E7D32);
-      case 1: return const Color(0xFFF9A825);
-      case 2: return const Color(0xFFEF6C00);
-      case 3: return const Color(0xFFD32F2F);
-      default: return const Color(0xFF8E0000);
+      case 0:
+        return const Color(0xFF2E7D32);
+      case 1:
+        return const Color(0xFFF9A825);
+      case 2:
+        return const Color(0xFFEF6C00);
+      case 3:
+        return const Color(0xFFD32F2F);
+      default:
+        return const Color(0xFF8E0000);
     }
   }
 
   String _etiquetaNivel(int nivel) {
     switch (nivel) {
-      case 0: return 'A tiempo';
-      case 1: return 'Retraso leve';
-      case 2: return 'Retraso moderado';
-      case 3: return 'Retraso importante';
-      default: return 'No tomada';
+      case 0:
+        return 'A tiempo';
+      case 1:
+        return 'Retraso leve';
+      case 2:
+        return 'Retraso moderado';
+      case 3:
+        return 'Retraso importante';
+      default:
+        return 'No tomada';
     }
   }
 
@@ -638,7 +734,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildLabelText("CÓMO FUERON LAS TOMAS DE ${_meses[_mes.month - 1].toUpperCase()}"),
+          _buildLabelText(
+              "CÓMO FUERON LAS TOMAS DE ${_meses[_mes.month - 1].toUpperCase()}"),
           const SizedBox(height: 10),
           _buildBarraApilada(
             [aTiempo, conRetraso, noTomadas],
@@ -684,15 +781,36 @@ class _HistorialScreenState extends State<HistorialScreen> {
       });
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         resumen,
         const SizedBox(height: 12),
-        for (final item in lista) ...[
-          _buildTomaRetrasoCard(item),
-          const SizedBox(height: 10),
-        ],
+        _buildCardContainer(
+          child: Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 10),
+              initiallyExpanded: false,
+              maintainState: true,
+              leading: const Icon(Icons.schedule, color: Color(0xFFEF6C00)),
+              title: const Text(
+                'Ver registros de retrasos',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                  '${lista.length} registro${lista.length == 1 ? '' : 's'}'),
+              children: [
+                for (final item in lista) ...[
+                  _buildTomaRetrasoCard(item),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
+          ),
+        ),
         const Padding(
-          padding: EdgeInsets.only(left: 4, top: 2),
+          padding: EdgeInsets.only(left: 4, top: 8),
           child: Text(
             "La barra mide el retraso hasta 2 horas.",
             style: TextStyle(fontSize: 11, color: Colors.grey),
@@ -718,7 +836,10 @@ class _HistorialScreenState extends State<HistorialScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 10, offset: const Offset(0, 4)),
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 10,
+                offset: const Offset(0, 4)),
           ],
         ),
         child: IntrinsicHeight(
@@ -741,23 +862,32 @@ class _HistorialScreenState extends State<HistorialScreen> {
                               children: [
                                 Text(
                                   nombre.isEmpty ? 'Medicamento' : nombre,
-                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF1E293B)),
                                 ),
                                 if (dosis.isNotEmpty)
-                                  Text(dosis, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                                  Text(dosis,
+                                      style: const TextStyle(
+                                          fontSize: 13, color: Colors.grey)),
                               ],
                             ),
                           ),
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
                               color: color.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
                               _etiquetaNivel(nivel),
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: color),
                             ),
                           ),
                         ],
@@ -765,12 +895,16 @@ class _HistorialScreenState extends State<HistorialScreen> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          const Icon(Icons.schedule, size: 16, color: Colors.grey),
+                          const Icon(Icons.schedule,
+                              size: 16, color: Colors.grey),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              prog == null ? 'Programada: sin dato' : 'Programada: ${TomaUtils.formatoFechaHora(prog)}',
-                              style: const TextStyle(fontSize: 13, color: Colors.black87),
+                              prog == null
+                                  ? 'Programada: sin dato'
+                                  : 'Programada: ${TomaUtils.formatoFechaHora(prog)}',
+                              style: const TextStyle(
+                                  fontSize: 13, color: Colors.black87),
                             ),
                           ),
                         ],
@@ -778,12 +912,20 @@ class _HistorialScreenState extends State<HistorialScreen> {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(noTomada ? Icons.cancel_outlined : Icons.check_circle_outline, size: 16, color: color),
+                          Icon(
+                              noTomada
+                                  ? Icons.cancel_outlined
+                                  : Icons.check_circle_outline,
+                              size: 16,
+                              color: color),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              noTomada ? 'No se registró la toma' : 'Tomada: ${TomaUtils.formatoFechaHora(real)}',
-                              style: const TextStyle(fontSize: 13, color: Colors.black87),
+                              noTomada
+                                  ? 'No se registró la toma'
+                                  : 'Tomada: ${TomaUtils.formatoFechaHora(real)}',
+                              style: const TextStyle(
+                                  fontSize: 13, color: Colors.black87),
                             ),
                           ),
                         ],
@@ -799,14 +941,18 @@ class _HistorialScreenState extends State<HistorialScreen> {
                                   value: frac,
                                   minHeight: 10,
                                   backgroundColor: const Color(0xFFEEEEEE),
-                                  valueColor: AlwaysStoppedAnimation<Color>(color),
+                                  valueColor:
+                                      AlwaysStoppedAnimation<Color>(color),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Text(
                               TomaUtils.textoRetraso(item),
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: color),
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: color),
                             ),
                           ],
                         ),
@@ -845,9 +991,13 @@ class _HistorialScreenState extends State<HistorialScreen> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 6),
-        Text("$texto: $n", style: const TextStyle(fontSize: 13, color: Colors.black87)),
+        Text("$texto: $n",
+            style: const TextStyle(fontSize: 13, color: Colors.black87)),
       ],
     );
   }
@@ -878,7 +1028,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildLabelText("CÓMO TE SENTISTE EN ${_meses[_mes.month - 1].toUpperCase()}"),
+          _buildLabelText(
+              "CÓMO TE SENTISTE EN ${_meses[_mes.month - 1].toUpperCase()}"),
           const SizedBox(height: 12),
           for (final id in [1, 2, 3, 4, 5])
             Padding(
@@ -889,12 +1040,14 @@ class _HistorialScreenState extends State<HistorialScreen> {
                     width: 108,
                     child: Row(
                       children: [
-                        Text(_emojiCarita(id), style: const TextStyle(fontSize: 18)),
+                        Text(_emojiCarita(id),
+                            style: const TextStyle(fontSize: 18)),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             _etiquetaCarita(id),
-                            style: const TextStyle(fontSize: 13, color: Colors.black87),
+                            style: const TextStyle(
+                                fontSize: 13, color: Colors.black87),
                           ),
                         ),
                       ],
@@ -907,7 +1060,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
                         value: conteo[id]! / total,
                         minHeight: 12,
                         backgroundColor: const Color(0xFFEEEEEE),
-                        valueColor: AlwaysStoppedAnimation<Color>(_colorCarita(id)),
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(_colorCarita(id)),
                       ),
                     ),
                   ),
@@ -916,7 +1070,10 @@ class _HistorialScreenState extends State<HistorialScreen> {
                     child: Text(
                       "${conteo[id]}",
                       textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _colorCarita(id)),
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          color: _colorCarita(id)),
                     ),
                   ),
                 ],
@@ -927,13 +1084,35 @@ class _HistorialScreenState extends State<HistorialScreen> {
     );
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         resumen,
         const SizedBox(height: 12),
-        for (final item in sintomas) ...[
-          _buildSintomaCard(item),
-          const SizedBox(height: 10),
-        ],
+        _buildCardContainer(
+          child: Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 10),
+              initiallyExpanded: false,
+              maintainState: true,
+              leading: const Icon(Icons.sentiment_satisfied_alt,
+                  color: Color(0xFF43A047)),
+              title: const Text(
+                'Ver registros de síntomas',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                  '${sintomas.length} registro${sintomas.length == 1 ? '' : 's'}'),
+              children: [
+                for (final item in sintomas) ...[
+                  _buildSintomaCard(item),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -950,7 +1129,10 @@ class _HistorialScreenState extends State<HistorialScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 10, offset: const Offset(0, 4)),
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 10,
+                offset: const Offset(0, 4)),
           ],
         ),
         child: IntrinsicHeight(
@@ -972,7 +1154,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
                           color: color.withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                         ),
-                        child: Text(_emojiCarita(id), style: const TextStyle(fontSize: 26)),
+                        child: Text(_emojiCarita(id),
+                            style: const TextStyle(fontSize: 26)),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -984,12 +1167,18 @@ class _HistorialScreenState extends State<HistorialScreen> {
                                 Expanded(
                                   child: Text(
                                     _etiquetaCarita(id),
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color),
+                                    style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                        color: color),
                                   ),
                                 ),
                                 Text(
-                                  fecha == null ? '--' : TomaUtils.formatoFechaHora(fecha),
-                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                  fecha == null
+                                      ? '--'
+                                      : TomaUtils.formatoFechaHora(fecha),
+                                  style: const TextStyle(
+                                      fontSize: 12, color: Colors.grey),
                                 ),
                               ],
                             ),
@@ -998,8 +1187,11 @@ class _HistorialScreenState extends State<HistorialScreen> {
                               nota.isEmpty ? 'Sin nota' : nota,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontStyle: nota.isEmpty ? FontStyle.italic : FontStyle.normal,
-                                color: nota.isEmpty ? Colors.grey : Colors.black87,
+                                fontStyle: nota.isEmpty
+                                    ? FontStyle.italic
+                                    : FontStyle.normal,
+                                color:
+                                    nota.isEmpty ? Colors.grey : Colors.black87,
                               ),
                             ),
                           ],
@@ -1019,12 +1211,18 @@ class _HistorialScreenState extends State<HistorialScreen> {
   Widget _buildSectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0, left: 4.0),
-      child: Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
+      child: Text(title,
+          style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: Colors.black54)),
     );
   }
 
   Widget _buildLabelText(String text) {
-    return Text(text, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey));
+    return Text(text,
+        style: const TextStyle(
+            fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey));
   }
 
   Widget _buildCardContainer({required Widget child}) {
@@ -1035,28 +1233,37 @@ class _HistorialScreenState extends State<HistorialScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 10, offset: const Offset(0, 4)),
+          BoxShadow(
+              color: Colors.black.withValues(alpha: 0.02),
+              blurRadius: 10,
+              offset: const Offset(0, 4)),
         ],
       ),
       child: child,
     );
   }
 
-  Widget _buildEmptyState({required IconData icon, required Color iconColor, required String message}) {
+  Widget _buildEmptyState(
+      {required IconData icon,
+      required Color iconColor,
+      required String message}) {
     return Padding(
       padding: const EdgeInsets.all(8.0),
       child: Column(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: iconColor.withValues(alpha: 0.1), shape: BoxShape.circle),
+            decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.1),
+                shape: BoxShape.circle),
             child: Icon(icon, color: iconColor, size: 24),
           ),
           const SizedBox(height: 12),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: Colors.grey),
+            style: const TextStyle(
+                fontSize: 13, fontStyle: FontStyle.italic, color: Colors.grey),
           ),
         ],
       ),
