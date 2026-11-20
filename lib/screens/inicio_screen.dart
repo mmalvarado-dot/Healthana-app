@@ -244,7 +244,12 @@ class InicioScreen extends StatelessWidget {
       }
     }
 
-    List<dynamic> citasPendientes = provider.citas; 
+    // Solo citas futuras: las de fecha/hora pasada ya no deben mostrarse.
+    final ahora = DateTime.now();
+    List<dynamic> citasPendientes = provider.citas.where((cita) {
+      final fecha = DateTime.tryParse(cita.fechaHora.toString());
+      return fecha != null && fecha.isAfter(ahora);
+    }).toList();
 
     return Scaffold(
       appBar: AppBar(

@@ -5,6 +5,7 @@ import '../models/sintoma_model.dart';
 import '../models/cuidador_model.dart';
 import '../models/cita_model.dart';
 import '../services/notificaciones_service.dart';
+import '../services/voz_service.dart';
 
 class AppProvider extends ChangeNotifier {
   List<Medicamento> _medicamentos = [];
@@ -149,6 +150,9 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> registrarTomaMedicamento(int medicamentoId,
       {String estado = 'TOMADO_A_TIEMPO', String? horaProgramada}) async {
+    // Si la alarma estaba sonando, detener la voz al confirmar la toma.
+    await VozService.detener();
+
     final ahora = DateTime.now().toIso8601String();
     final horaProg = horaProgramada ?? ahora;
 

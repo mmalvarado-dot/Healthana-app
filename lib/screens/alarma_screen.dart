@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/voz_service.dart';
+
 class AlarmaScreen extends StatelessWidget {
   final String titulo;
   final String mensaje;
@@ -119,7 +121,11 @@ class AlarmaScreen extends StatelessWidget {
                       width: double.infinity,
                       height: 58,
                       child: ElevatedButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () async {
+                          // Detiene el TTS repetitivo de la alarma antes de cerrar.
+                          await VozService.detener();
+                          if (context.mounted) Navigator.of(context).pop();
+                        },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF1885FF),
                           foregroundColor: Colors.white,

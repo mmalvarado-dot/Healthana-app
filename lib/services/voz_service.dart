@@ -8,6 +8,7 @@ class VozService {
   static final FlutterTts _tts = FlutterTts();
   static bool _inicializado = false;
   static Timer? _repeticion;
+  static Timer? _finRepeticion;
 
   static Future<void> hablar(String mensaje) async {
     try {
@@ -47,7 +48,7 @@ class VozService {
       await hablar(mensaje);
     });
 
-    Timer(duracion, () async {
+    _finRepeticion = Timer(duracion, () async {
       await detener();
     });
   }
@@ -55,6 +56,8 @@ class VozService {
   static Future<void> detener() async {
     _repeticion?.cancel();
     _repeticion = null;
+    _finRepeticion?.cancel();
+    _finRepeticion = null;
     try {
       await _tts.stop();
     } catch (_) {}

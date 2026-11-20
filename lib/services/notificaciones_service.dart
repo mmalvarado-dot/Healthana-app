@@ -169,6 +169,8 @@ class NotificacionesService {
     bool esRetrasado,
   ) async {
     await VozService.detener();
+    // La alarma ya no aplica: quita la notificación para que no quede sonando.
+    await AwesomeNotifications().cancel(medId);
 
     final estado = esRetrasado ? 'RETRASO' : 'TOMADO_A_TIEMPO';
     final ahora = DateTime.now().toIso8601String();
@@ -187,8 +189,13 @@ class NotificacionesService {
 
       final horaAnterior =
           DateTime.tryParse(horaProgramadaStr) ?? DateTime.now();
-      final proximaToma =
-          horaAnterior.add(Duration(hours: medicamento.frecuenciaHoras));
+      final frecuencia =
+          medicamento.frecuenciaHoras > 0 ? medicamento.frecuenciaHoras : 24;
+      var proximaToma = horaAnterior.add(Duration(hours: frecuencia));
+      // Nunca programar en el pasado: avanzar hasta la próxima hora futura.
+      while (proximaToma.isBefore(DateTime.now())) {
+        proximaToma = proximaToma.add(Duration(hours: frecuencia));
+      }
 
       await programarAlarmaMedicamento(
         idMedicamento: medId,
@@ -275,7 +282,11 @@ class NotificacionesService {
     if (payload['tipo'] == 'alarma_cita') {
       final titulo = payload['titulo'] ?? 'Cita médica próxima';
       final mensaje = payload['mensaje'] ?? 'Tienes una cita próxima.';
-      await VozService.hablarRepetido('$titulo. $mensaje');
+      await VozService.hablarRepetido(
+        '$titulo. $mensaje',
+        intervalo: const Duration(seconds: 10),
+        duracion: const Duration(minutes: 5),
+      );
       return;
     }
 
@@ -292,7 +303,10 @@ class NotificacionesService {
       }
 
       await VozService.hablarRepetido(
-          'Es hora de tomar tu medicamento: $nombreMedicamento.');
+        'Es hora de tomar tu medicamento: $nombreMedicamento.',
+        intervalo: const Duration(seconds: 10),
+        duracion: const Duration(minutes: 5),
+      );
     }
   }
 
