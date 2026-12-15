@@ -287,6 +287,10 @@ class NotificacionesService {
         intervalo: const Duration(seconds: 10),
         duracion: const Duration(minutes: 5),
       );
+
+      // Abre la pantalla de alarma aunque el usuario no toque la notificación.
+      registrarPayloadAlarma(payload);
+      await procesarAlarmaPendiente();
       return;
     }
 
@@ -307,6 +311,10 @@ class NotificacionesService {
         intervalo: const Duration(seconds: 10),
         duracion: const Duration(minutes: 5),
       );
+
+      // Abre la pantalla de alarma aunque el usuario no toque la notificación.
+      registrarPayloadAlarma(payload);
+      await procesarAlarmaPendiente();
     }
   }
 
@@ -329,32 +337,28 @@ class NotificacionesService {
 
     // --- ALARMA DE CITA ---
     if (payload != null && payload['tipo'] == 'alarma_cita') {
-      await VozService.detener();
-
       final titulo = payload['titulo'] ?? 'Cita médica próxima';
       final mensaje = payload['mensaje'] ?? 'Tienes una cita próxima.';
-      await VozService.hablar('$titulo. $mensaje');
 
-      final context = MyApp.navigatorKey.currentContext;
-      if (context != null) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AlarmaScreen(
-              titulo: titulo,
-              mensaje: mensaje,
-              tipo: 'cita',
-            ),
-          ),
-        );
-      }
+      await VozService.hablarRepetido(
+        '$titulo. $mensaje',
+        intervalo: const Duration(seconds: 10),
+        duracion: const Duration(minutes: 5),
+      );
+
+      registrarPayloadAlarma(payload);
+      await procesarAlarmaPendiente();
       return;
     }
 
     // --- ACCIÓN: MEDICAMENTOS ---
     if (payload == null || !payload.containsKey('medicamentoId')) return;
 
-    final int medId = int.parse(payload['medicamentoId']!);
-    final String horaProgramadaStr = payload['horaProgramada']!;
+    final medId = int.tryParse(payload['medicamentoId'] ?? '');
+    if (medId == null) return;
+
+    final String horaProgramadaStr =
+        payload['horaProgramada'] ?? DateTime.now().toIso8601String();
     final bool esRetrasado = payload['retrasado'] == 'true';
 
     if (receivedAction.buttonKeyPressed == 'TAKE_NOW') {
@@ -376,36 +380,169 @@ class NotificacionesService {
         nombreMedicamento = medicamento.nombre;
       } catch (_) {}
 
-      await VozService.hablar(
-          'Es hora de tomar tu medicamento: $nombreMedicamento.');
+      await VozService.hablarRepetido(
+        'Es hora de tomar tu medicamento: $nombreMedicamento.',
+        intervalo: const Duration(seconds: 10),
+        duracion: const Duration(minutes: 5),
+      );
 
-      final context = MyApp.navigatorKey.currentContext;
-      if (context != null && context.mounted) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AlarmaScreen(
-              titulo: '¡Hora de tu medicamento!',
-              mensaje: 'Es hora de tomar: $nombreMedicamento',
-              tipo: 'medicamento',
-              alTomar: () async {
-                await _procesarTomaMedicamento(
-                  medId,
-                  horaProgramadaStr,
-                  esRetrasado,
-                );
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              alPosponer: () async {
-                await _procesarPosponerMedicamento(
-                  medId,
-                  horaProgramadaStr,
-                );
-                if (context.mounted) Navigator.of(context).pop();
-              },
-            ),
+      registrarPayloadAlarma(payload);
+      await procesarAlarmaPendiente();
+    }
+  }
+
+  // ==========================================
+  // PANTALLA DE ALARMA (a prueba de arranque en frío)
+  // ==========================================
+  static Map<String, String>? _alarmaPendiente;
+  static bool _mostrandoAlarma = false;
+
+  /// Guarda el payload de una alarma para mostrarla cuando exista navegación.
+  static void registrarPayloadAlarma(Map<String, dynamic>? payload) {
+    if (payload == null) return;
+    final esAlarmaCita = payload['tipo'] == 'alarma_cita';
+    final esMedicamento = payload.containsKey('medicamentoId');
+    if (!esAlarmaCita && !esMedicamento) return;
+
+    _alarmaPendiente = payload.cast<String, String>();
+  }
+
+  /// Si la app se abrió desde una notificación/alarma, recupera su contenido.
+  static void registrarAccionInicial(ReceivedAction? accion) {
+    if (accion?.payload == null) return;
+    registrarPayloadAlarma(accion!.payload!);
+  }
+
+  /// Muestra la pantalla de alarma pendiente si la navegación ya está lista.
+  static Future<void> procesarAlarmaPendiente() async {
+    final payload = _alarmaPendiente;
+    if (payload == null) return;
+
+    final context = MyApp.navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+
+    _alarmaPendiente = null;
+
+    if (payload['tipo'] == 'alarma_cita') {
+      await mostrarAlarmaCita(
+        titulo: payload['titulo'] ?? 'Cita médica próxima',
+        mensaje: payload['mensaje'] ?? 'Tienes una cita próxima.',
+      );
+      return;
+    }
+
+    final medId = int.tryParse(payload['medicamentoId'] ?? '');
+    if (medId == null) return;
+
+    await mostrarAlarmaMedicamento(
+      medId: medId,
+      horaProgramadaStr:
+          payload['horaProgramada'] ?? DateTime.now().toIso8601String(),
+      esRetrasado: payload['retrasado'] == 'true',
+    );
+  }
+
+  /// Muestra la pantalla de alarma de una cita médica.
+  static Future<void> mostrarAlarmaCita({
+    required String titulo,
+    required String mensaje,
+  }) async {
+    if (_mostrandoAlarma) return;
+    final context = MyApp.navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    _mostrandoAlarma = true;
+    try {
+      await navigator.push(
+        MaterialPageRoute(
+          builder: (_) => AlarmaScreen(
+            titulo: titulo,
+            mensaje: mensaje,
+            tipo: 'cita',
           ),
-        );
-      }
+        ),
+      );
+    } finally {
+      _mostrandoAlarma = false;
+    }
+  }
+
+  /// Muestra la pantalla de alarma de un medicamento con sus acciones.
+  static Future<void> mostrarAlarmaMedicamento({
+    required int medId,
+    required String horaProgramadaStr,
+    required bool esRetrasado,
+  }) async {
+    if (_mostrandoAlarma) return;
+    final context = MyApp.navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+
+    String nombreMedicamento = 'tu medicamento';
+    try {
+      final medicamentos = await DatabaseHelper.instance.getMedicamentos();
+      nombreMedicamento =
+          medicamentos.firstWhere((med) => med.id == medId).nombre;
+    } catch (_) {}
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    _mostrandoAlarma = true;
+    try {
+      await navigator.push(
+        MaterialPageRoute(
+          builder: (_) => AlarmaScreen(
+            titulo: '¡Hora de tu medicamento!',
+            mensaje: 'Es hora de tomar: $nombreMedicamento',
+            tipo: 'medicamento',
+            alTomar: () async {
+              await _procesarTomaMedicamento(
+                medId,
+                horaProgramadaStr,
+                esRetrasado,
+              );
+              if (navigator.canPop()) navigator.pop();
+            },
+            alPosponer: () async {
+              await _procesarPosponerMedicamento(medId, horaProgramadaStr);
+              if (navigator.canPop()) navigator.pop();
+            },
+          ),
+        ),
+      );
+    } finally {
+      _mostrandoAlarma = false;
+    }
+  }
+
+  /// Devuelve los permisos de alarma que el usuario aún no ha concedido.
+  static Future<List<NotificationPermission>> permisosAlarmaDenegados() async {
+    try {
+      return await AwesomeNotifications().checkPermissionList(
+        channelKey: 'medication_channel',
+        permissions: const [
+          NotificationPermission.Alert,
+          NotificationPermission.Sound,
+          NotificationPermission.Vibration,
+          NotificationPermission.PreciseAlarms,
+          NotificationPermission.FullScreenIntent,
+          NotificationPermission.CriticalAlert,
+        ],
+      );
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Solicita los permisos necesarios para que la alarma tape la pantalla.
+  static Future<bool> solicitarPermisosAlarma() async {
+    try {
+      final denegados = await permisosAlarmaDenegados();
+      if (denegados.isEmpty) return true;
+      return await AwesomeNotifications().requestPermissionToSendNotifications(
+        permissions: denegados,
+      );
+    } catch (_) {
+      return false;
     }
   }
 }

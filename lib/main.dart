@@ -27,7 +27,7 @@ void main() async {
         ledColor: Colors.white,
         importance: NotificationImportance.Max,
         channelShowBadge: true,
-        locked: true,
+        locked: false,
         criticalAlerts: true,
         playSound: true,
         enableVibration: true,
@@ -75,6 +75,22 @@ void main() async {
     debug: true,
   );
 
+  // Listeners registrados desde el arranque para capturar acciones en frío.
+  await AwesomeNotifications().setListeners(
+    onActionReceivedMethod: NotificacionesService.onActionReceivedMethod,
+    onNotificationDisplayedMethod:
+        NotificacionesService.onNotificationDisplayedMethod,
+  );
+
+  // Solicita los permisos que permiten que la alarma tape la pantalla.
+  final permisosDenegados =
+      await NotificacionesService.permisosAlarmaDenegados();
+  if (permisosDenegados.isNotEmpty) {
+    await AwesomeNotifications().requestPermissionToSendNotifications(
+      permissions: permisosDenegados,
+    );
+  }
+
   runApp(
     MultiProvider(
       providers: [
@@ -95,33 +111,31 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
-    // Listener de acciones al tocar las notificaciones
-    AwesomeNotifications().setListeners(
-      onActionReceivedMethod: NotificacionesService.onActionReceivedMethod,
-      onNotificationDisplayedMethod:
-          NotificacionesService.onNotificationDisplayedMethod,
-    );
-
-    // Solicitar todos los permisos necesarios (Alarmas precisas, Sonido, Alertas críticas)
-    AwesomeNotifications().isNotificationAllowed().then((isAllowed) {
-      if (!isAllowed) {
-        AwesomeNotifications().requestPermissionToSendNotifications(
-          permissions: [
-            NotificationPermission.Alert,
-            NotificationPermission.Sound,
-            NotificationPermission.Vibration,
-            NotificationPermission.PreciseAlarms,
-            NotificationPermission.FullScreenIntent,
-            NotificationPermission.CriticalAlert,
-          ],
-        );
-      }
+    // Muestra una alarma pendiente cuando la navegación ya esté disponible.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 800));
+      await NotificacionesService.procesarAlarmaPendiente();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Al volver a la app (p. ej. abierta desde la alarma) muestra el aviso pendiente.
+    if (state == AppLifecycleState.resumed) {
+      NotificacionesService.procesarAlarmaPendiente();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
