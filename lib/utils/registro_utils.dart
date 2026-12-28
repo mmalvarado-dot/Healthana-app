@@ -1,4 +1,4 @@
-/// Utilidades compartidas por la pantalla de Historial y el PDF.
+/// Utilidades compartidas por la pantalla de Historial, Inicio y el PDF.
 /// Guárdalo en: lib/utils/registro_utils.dart
 
 class CaritaUtils {
@@ -26,8 +26,6 @@ class TomaUtils {
   /// (coincide con el posponer de 15 min).
   static const int toleranciaMin = 15;
 
-  // Nombres de campo posibles en la base de datos. Si tu tabla usa otro
-  // nombre, agrégalo a la lista correspondiente.
   static const List<String> _llavesReal = [
     'fecha_hora_real',
     'hora_real',
@@ -125,13 +123,23 @@ class TomaUtils {
     return null;
   }
 
-  /// Fecha para saber a qué mes pertenece la toma.
+  /// Fecha para saber a qué mes o día pertenece la toma.
   static DateTime? fechaReferencia(dynamic toma) =>
       programada(toma) ?? real(toma);
 
+  /// true si la toma quedó marcada como NO_TOMADA o no tiene hora real.
+  static bool esNoTomada(dynamic toma) {
+    if (toma is Map) {
+      final estado = (toma['estado'] ?? '').toString().trim().toUpperCase();
+      if (estado == 'NO_TOMADA') return true;
+    }
+    return real(toma) == null;
+  }
+
   /// Minutos de retraso respecto a la hora programada.
-  /// 0 si se tomó a la hora o antes. null si faltan datos.
+  /// 0 si se tomó a la hora o antes. null si no se tomó o faltan datos.
   static int? retrasoMinutos(dynamic toma) {
+    if (esNoTomada(toma)) return null;
     final r = real(toma);
     final p = programada(toma);
     if (r == null || p == null) return null;
@@ -140,12 +148,14 @@ class TomaUtils {
   }
 
   /// true si la toma se hizo a tiempo.
-  /// 1) Si existe 'estado', se respeta.
-  /// 2) Si no hay estado, se calcula con el retraso.
-  /// 3) Si no hay ninguno, se considera a tiempo solo si hay hora real.
+  /// 1) Si es NO_TOMADA, siempre es false.
+  /// 2) Si existe 'estado', se respeta.
+  /// 3) Si no hay estado, se calcula con el retraso.
+  /// 4) Si no hay ninguno, se considera a tiempo solo si hay hora real.
   static bool esATiempo(dynamic toma) {
+    if (esNoTomada(toma)) return false;
     if (toma is Map) {
-      final estado = toma['estado']?.toString() ?? '';
+      final estado = (toma['estado'] ?? '').toString().trim().toUpperCase();
       if (estado.isNotEmpty) return estado == 'TOMADO_A_TIEMPO';
     }
     final retraso = retrasoMinutos(toma);
@@ -155,8 +165,8 @@ class TomaUtils {
 
   /// 0 = a tiempo, 1 = con retraso, 2 = no tomada
   static int categoria(dynamic toma) {
+    if (esNoTomada(toma)) return 2;
     if (esATiempo(toma)) return 0;
-    if (real(toma) == null) return 2;
     return 1;
   }
 
@@ -164,7 +174,7 @@ class TomaUtils {
   /// 0 = sin retraso, 1 = leve (hasta 30 min), 2 = moderado (hasta 60 min),
   /// 3 = importante (más de 60 min), 4 = no tomada
   static int nivelRetraso(dynamic toma) {
-    if (real(toma) == null) return 4;
+    if (esNoTomada(toma)) return 4;
     final m = retrasoMinutos(toma);
     if (m == null) return esATiempo(toma) ? 0 : 1;
     if (m <= toleranciaMin && esATiempo(toma)) return 0;
@@ -175,6 +185,7 @@ class TomaUtils {
 
   /// Largo de la barra de retraso (0.0 a 1.0). 2 horas = barra completa.
   static double fraccionRetraso(dynamic toma, {int maximoMin = 120}) {
+    if (esNoTomada(toma)) return 0;
     final m = retrasoMinutos(toma);
     if (m == null || m <= 0) return 0;
     return (m / maximoMin).clamp(0.0, 1.0).toDouble();
@@ -182,6 +193,7 @@ class TomaUtils {
 
   /// Ej: "+15 min", "+1 h 20 min", "A tiempo", "No tomada".
   static String textoRetraso(dynamic toma) {
+    if (esNoTomada(toma)) return 'No tomada';
     final r = real(toma);
     if (r == null) return 'No tomada';
     final m = retrasoMinutos(toma);

@@ -93,6 +93,9 @@ class AppProvider extends ChangeNotifier {
             await NotificacionesService.programarRecordatorioCita(
               idCita: nuevoId,
               titulo: nuevaCita.titulo,
+              medico: nuevaCita.medico,
+              lugar: nuevaCita.lugar,
+              notas: nuevaCita.notas,
               fechaHoraCita: proximaFecha,
             );
           } catch (e) {
@@ -249,13 +252,20 @@ class AppProvider extends ChangeNotifier {
     final idInsertado =
         await DatabaseHelper.instance.insertCita(citaConSync.toMap());
 
-    final fechaCita = DateTime.parse(cita.fechaHora);
-    if (fechaCita.isAfter(DateTime.now())) {
-      await NotificacionesService.programarRecordatorioCita(
-        idCita: idInsertado,
-        titulo: cita.titulo,
-        fechaHoraCita: fechaCita,
-      );
+    final fechaCita = DateTime.tryParse(cita.fechaHora);
+    if (fechaCita != null && fechaCita.isAfter(DateTime.now())) {
+      try {
+        await NotificacionesService.programarRecordatorioCita(
+          idCita: idInsertado,
+          titulo: cita.titulo,
+          medico: cita.medico,
+          lugar: cita.lugar,
+          notas: cita.notas,
+          fechaHoraCita: fechaCita,
+        );
+      } catch (e) {
+        debugPrint('No se pudo programar la cita: $e');
+      }
     }
     await cargarDatos();
   }
@@ -267,13 +277,20 @@ class AppProvider extends ChangeNotifier {
     );
     await DatabaseHelper.instance.updateCita(citaConSync.toMap());
 
-    final fechaCita = DateTime.parse(cita.fechaHora);
-    if (fechaCita.isAfter(DateTime.now())) {
-      await NotificacionesService.programarRecordatorioCita(
-        idCita: cita.id!,
-        titulo: cita.titulo,
-        fechaHoraCita: fechaCita,
-      );
+    final fechaCita = DateTime.tryParse(cita.fechaHora);
+    if (cita.id != null && fechaCita != null && fechaCita.isAfter(DateTime.now())) {
+      try {
+        await NotificacionesService.programarRecordatorioCita(
+          idCita: cita.id!,
+          titulo: cita.titulo,
+          medico: cita.medico,
+          lugar: cita.lugar,
+          notas: cita.notas,
+          fechaHoraCita: fechaCita,
+        );
+      } catch (e) {
+        debugPrint('No se pudo actualizar la alarma de la cita: $e');
+      }
     }
     await cargarDatos();
   }
@@ -289,6 +306,9 @@ class AppProvider extends ChangeNotifier {
       );
       await DatabaseHelper.instance
           .updateCita(citaBorrada.toMap()); // Soft delete
+      try {
+        await NotificacionesService.cancelarRecordatorioCita(id);
+      } catch (_) {}
     }
     await cargarDatos();
   }

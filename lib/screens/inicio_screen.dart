@@ -5,35 +5,253 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/app_provider.dart';
 import '../models/medicamento_model.dart';
 import '../models/cuidador_model.dart';
+import '../utils/registro_utils.dart';
 import 'ajustes_screen.dart';
 import 'tutorial_cuidador_screen.dart';
+
+enum _EstadoSlot { pendiente, tomada, noTomada }
+
+class _TomaSlot {
+  final Medicamento medicamento;
+  final DateTime fechaHora;
+  final String horaTexto;
+  _EstadoSlot estado;
+
+  _TomaSlot({
+    required this.medicamento,
+    required this.fechaHora,
+    required this.horaTexto,
+    this.estado = _EstadoSlot.pendiente,
+  });
+}
 
 class InicioScreen extends StatelessWidget {
   const InicioScreen({super.key});
 
   final Color _primaryRed = const Color(0xFFE53935);
 
-  bool _fueTomadoHoy(Medicamento med, List<dynamic> historialRaw) {
-    final ahora = DateTime.now();
-    
-    for (var item in historialRaw) {
-      if (item is Map) {
-        final toma = Map<String, dynamic>.from(item);
-        if (toma['nombre'] == med.nombre && toma['fecha_hora_real'] != null) {
-          try {
-            final fechaToma = DateTime.parse(toma['fecha_hora_real'].toString());
-            if (fechaToma.year == ahora.year && 
-                fechaToma.month == ahora.month && 
-                fechaToma.day == ahora.day) {
-              return true;
-            }
-          } catch (e) {
-            continue;
-          }
-        }
+  DateTime _parsearHoraBaseHoy(String horaTexto, DateTime ahora) {
+    final limpio = horaTexto.trim();
+    final iso = DateTime.tryParse(limpio);
+    if (iso != null) {
+      final local = iso.toLocal();
+      return DateTime(ahora.year, ahora.month, ahora.day, local.hour, local.minute);
+    }
+
+    final match = RegExp(r'(\d{1,2})[:.](\d{2})\s*(AM|PM|am|pm)?').firstMatch(limpio);
+    if (match != null) {
+      var hora = int.tryParse(match.group(1) ?? '') ?? 8;
+      final minuto = int.tryParse(match.group(2) ?? '0') ?? 0;
+      final periodo = match.group(3)?.toLowerCase();
+
+      if (periodo == 'pm' && hora < 12) hora += 12;
+      if (periodo == 'am' && hora == 12) hora = 0;
+
+      return DateTime(
+        ahora.year,
+        ahora.month,
+        ahora.day,
+        hora.clamp(0, 23),
+        minuto.clamp(0, 59),
+      );
+    }
+
+    return DateTime(ahora.year, ahora.month, ahora.day, 8, 0);
+  }
+
+  String _formatearHoraAmPm(DateTime dt) {
+    final periodo = dt.hour >= 12 ? 'PM' : 'AM';
+    var hora12 = dt.hour % 12;
+    if (hora12 == 0) hora12 = 12;
+    final hStr = hora12.toString().padLeft(2, '0');
+    final mStr = dt.minute.toString().padLeft(2, '0');
+    return '$hStr:$mStr $periodo';
+  }
+
+  bool _esMismoDia(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  List<DateTime> _generarHorariosDelDia(Medicamento med, DateTime ahora) {
+    final base = _parsearHoraBaseHoy(med.horaProgramada, ahora);
+    final frecuencia = med.frecuenciaHoras > 0 ? med.frecuenciaHoras : 24;
+    final List<DateTime> horarios = [];
+
+    if (frecuencia <= 24 && 24 % frecuencia == 0) {
+      final cantidad = 24 ~/ frecuencia;
+      final minutosBase = (base.hour * 60) + base.minute;
+      for (int i = 0; i < cantidad; i++) {
+        final totalMin = (minutosBase + (i * frecuencia * 60)) % 1440;
+        horarios.add(
+          DateTime(ahora.year, ahora.month, ahora.day, totalMin ~/ 60, totalMin % 60),
+        );
+      }
+    } else if (frecuencia >= 24) {
+      horarios.add(base);
+    } else {
+      var cursor = base;
+      while (true) {
+        final anterior = cursor.subtract(Duration(hours: frecuencia));
+        if (!_esMismoDia(anterior, ahora)) break;
+        cursor = anterior;
+      }
+      while (_esMismoDia(cursor, ahora)) {
+        horarios.add(cursor);
+        cursor = cursor.add(Duration(hours: frecuencia));
       }
     }
-    return false;
+
+    horarios.sort((a, b) => a.compareTo(b));
+    return horarios;
+  }
+
+  bool _perteneceAMedicamento(dynamic toma, Medicamento med) {
+    if (toma is! Map) return false;
+    final medId = int.tryParse(toma['medicamento_id']?.toString() ?? '');
+    if (med.id != null && medId != null) {
+      return medId == med.id;
+    }
+    final nombre = toma['nombre']?.toString().trim().toLowerCase() ?? '';
+    return nombre.isNotEmpty && nombre == med.nombre.trim().toLowerCase();
+  }
+
+  List<_TomaSlot> _construirSlotsDelDia(
+    Medicamento med,
+    List<dynamic> historialRaw,
+    DateTime ahora,
+  ) {
+    final horarios = _generarHorariosDelDia(med, ahora);
+    final slots = horarios
+        .map(
+          (dt) => _TomaSlot(
+            medicamento: med,
+            fechaHora: dt,
+            horaTexto: _formatearHoraAmPm(dt),
+          ),
+        )
+        .toList();
+
+    final registrosHoy = historialRaw.where((item) {
+      if (!_perteneceAMedicamento(item, med)) return false;
+      final ref = TomaUtils.fechaReferencia(item);
+      return ref != null && _esMismoDia(ref, ahora);
+    }).toList();
+
+    final frecuencia = med.frecuenciaHoras > 0 ? med.frecuenciaHoras : 24;
+    final ventanaMaxMin = (frecuencia * 30).clamp(60, 720);
+    final usados = <int>{};
+
+    // 1. Emparejar por hora más cercana a cada horario del día.
+    for (int i = 0; i < registrosHoy.length; i++) {
+      final reg = registrosHoy[i];
+      final ref = TomaUtils.programada(reg) ?? TomaUtils.real(reg);
+      if (ref == null) continue;
+
+      int mejorIdx = -1;
+      int menorDiff = 100000;
+      for (int s = 0; s < slots.length; s++) {
+        if (slots[s].estado != _EstadoSlot.pendiente) continue;
+        final diff = slots[s].fechaHora.difference(ref).inMinutes.abs();
+        if (diff <= ventanaMaxMin && diff < menorDiff) {
+          menorDiff = diff;
+          mejorIdx = s;
+        }
+      }
+
+      if (mejorIdx != -1) {
+        slots[mejorIdx].estado = TomaUtils.esNoTomada(reg)
+            ? _EstadoSlot.noTomada
+            : _EstadoSlot.tomada;
+        usados.add(i);
+      }
+    }
+
+    // 2. Respaldo para registros sin hora programada clara.
+    for (int i = 0; i < registrosHoy.length; i++) {
+      if (usados.contains(i)) continue;
+      final reg = registrosHoy[i];
+      final idxPendiente =
+          slots.indexWhere((s) => s.estado == _EstadoSlot.pendiente);
+      if (idxPendiente == -1) break;
+      slots[idxPendiente].estado = TomaUtils.esNoTomada(reg)
+          ? _EstadoSlot.noTomada
+          : _EstadoSlot.tomada;
+    }
+
+    return slots;
+  }
+
+  String _textoFrecuencia(int frecuenciaHoras) {
+    if (frecuenciaHoras <= 0 || frecuenciaHoras == 24) {
+      return '1 vez al día';
+    }
+    return 'Cada $frecuenciaHoras horas';
+  }
+
+  Future<void> _confirmarRegistroToma(
+    BuildContext context,
+    _TomaSlot slot,
+    AppProvider provider,
+  ) async {
+    final med = slot.medicamento;
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.medication_rounded, color: Colors.green),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Confirmar toma',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '¿Confirmas que ya tomaste ${med.nombre} (${slot.horaTexto})?',
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('CANCELAR', style: TextStyle(fontSize: 15)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.check),
+            label: const Text(
+              'SÍ, YA LA TOMÉ',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmado != true || med.id == null) return;
+
+    await provider.registrarTomaMedicamento(
+      med.id!,
+      horaProgramada: slot.horaTexto,
+    );
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Toma registrada: ${med.nombre} (${slot.horaTexto})'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
   }
 
   void _mostrarPerfilPaciente(BuildContext context, CuidadorConfig? config) {
@@ -41,62 +259,108 @@ class InicioScreen extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
         return Padding(
-          padding: EdgeInsets.only(left: 24, right: 24, top: 20, bottom: MediaQuery.of(ctx).viewInsets.bottom + 24),
+          padding: EdgeInsets.only(
+            left: 24,
+            right: 24,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
                 child: Container(
-                  width: 40, 
-                  height: 4, 
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))
-                )
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
               const SizedBox(height: 20),
               Row(
                 children: [
                   CircleAvatar(
-                    radius: 28, 
-                    backgroundColor: _primaryRed.withOpacity(0.12), 
-                    child: Icon(Icons.person, size: 34, color: _primaryRed)
+                    radius: 28,
+                    backgroundColor: _primaryRed.withOpacity(0.12),
+                    child: Icon(Icons.person, size: 34, color: _primaryRed),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(config?.nombrePaciente ?? 'Paciente', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                        const Text('Perfil de usuario (Solo Lectura)', style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500)),
+                        Text(
+                          config?.nombrePaciente ?? 'Paciente',
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const Text(
+                          'Perfil de usuario (Solo Lectura)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ],
               ),
               const Divider(height: 30),
-              _buildItemPerfil(Icons.cake_outlined, 'Edad', '${config?.edadPaciente ?? "--"} años'),
+              _buildItemPerfil(
+                Icons.cake_outlined,
+                'Edad',
+                '${config?.edadPaciente ?? "--"} años',
+              ),
               const SizedBox(height: 14),
-              _buildItemPerfil(Icons.water_drop_outlined, 'Tipo de Sangre', config?.tipoSangre ?? 'No registrado'),
+              _buildItemPerfil(
+                Icons.water_drop_outlined,
+                'Tipo de Sangre',
+                config?.tipoSangre ?? 'No registrado',
+              ),
               const SizedBox(height: 14),
-              _buildItemPerfil(Icons.phone_android_outlined, 'Contacto de Emergencia', '${config?.contactoNombre ?? "No asignado"}\n${config?.contactoTelefono ?? ""}'),
+              _buildItemPerfil(
+                Icons.phone_android_outlined,
+                'Contacto de Emergencia',
+                '${config?.contactoNombre ?? "No asignado"}\n${config?.contactoTelefono ?? ""}',
+              ),
               const SizedBox(height: 14),
-              _buildItemPerfil(Icons.assignment_outlined, 'Notas Médicas', config?.notasMedicas.isNotEmpty == true ? config!.notasMedicas : 'Sin observaciones registradas.'),
+              _buildItemPerfil(
+                Icons.assignment_outlined,
+                'Notas Médicas',
+                config?.notasMedicas.isNotEmpty == true
+                    ? config!.notasMedicas
+                    : 'Sin observaciones registradas.',
+              ),
               const SizedBox(height: 24),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.grey.shade200, 
-                    foregroundColor: Colors.black87, 
-                    elevation: 0, 
-                    padding: const EdgeInsets.symmetric(vertical: 14), 
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+                    backgroundColor: Colors.grey.shade200,
+                    foregroundColor: Colors.black87,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text('ENTENDIDO', style: TextStyle(fontWeight: FontWeight.bold)),
+                  child: const Text(
+                    'ENTENDIDO',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ],
@@ -116,9 +380,23 @@ class InicioScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(titulo, style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w600)),
+              Text(
+                titulo,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(valor, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87)),
+              Text(
+                valor,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
+                ),
+              ),
             ],
           ),
         ),
@@ -128,17 +406,27 @@ class InicioScreen extends StatelessWidget {
 
   void _mostrarOpcionesContacto(BuildContext context, String? numero) {
     if (numero == null || numero.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay número de emergencia guardado.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay número de emergencia guardado.')),
+      );
       return;
     }
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(padding: EdgeInsets.all(16.0), child: Text('Contactar cuidador', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+            const Padding(
+              padding: EdgeInsets.all(16.0),
+              child: Text(
+                'Contactar cuidador',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.phone, color: Colors.blue),
               title: const Text('Llamada telefónica'),
@@ -153,7 +441,9 @@ class InicioScreen extends StatelessWidget {
               title: const Text('Mensaje por WhatsApp'),
               onTap: () async {
                 Navigator.pop(ctx);
-                final Uri url = Uri.parse('https://wa.me/${numero.replaceAll('+', '').replaceAll(' ', '')}');
+                final Uri url = Uri.parse(
+                  'https://wa.me/${numero.replaceAll('+', '').replaceAll(' ', '')}',
+                );
                 if (await canLaunchUrl(url)) await launchUrl(url);
               },
             ),
@@ -166,55 +456,87 @@ class InicioScreen extends StatelessWidget {
   void _solicitarPinCuidador(BuildContext context) {
     final pinController = TextEditingController();
     final provider = Provider.of<AppProvider>(context, listen: false);
-    
+
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(children: [Icon(Icons.lock, color: _primaryRed), const SizedBox(width: 10), const Text('Modo Cuidador', style: TextStyle(fontSize: 18))]),
+        title: Row(
+          children: [
+            Icon(Icons.lock, color: _primaryRed),
+            const SizedBox(width: 10),
+            const Text('Modo Cuidador', style: TextStyle(fontSize: 18)),
+          ],
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Ingrese el PIN de 4 dígitos para continuar:'),
             const SizedBox(height: 16),
             TextField(
-              controller: pinController, 
-              keyboardType: TextInputType.number, 
-              obscureText: true, 
-              maxLength: 4, 
-              textAlign: TextAlign.center, 
-              style: const TextStyle(fontSize: 24, letterSpacing: 8), 
-              decoration: InputDecoration(counterText: '', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))
+              controller: pinController,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 24, letterSpacing: 8),
+              decoration: InputDecoration(
+                counterText: '',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('CANCELAR')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('CANCELAR'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: _primaryRed),
             onPressed: () async {
-              final esCorrecto = await provider.verificarPin(pinController.text.trim());
+              final esCorrecto =
+                  await provider.verificarPin(pinController.text.trim());
               if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-              
+
               if (esCorrecto) {
                 if (!context.mounted) return;
                 final prefs = await SharedPreferences.getInstance();
                 if (!context.mounted) return;
-                
-                final yaVioTutorial = prefs.getBool('vistoTutorialCuidador') ?? false;
+
+                final yaVioTutorial =
+                    prefs.getBool('vistoTutorialCuidador') ?? false;
 
                 if (!yaVioTutorial) {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const TutorialCuidadorScreen()));
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const TutorialCuidadorScreen(),
+                    ),
+                  );
                 } else {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AjustesScreen()));
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AjustesScreen()),
+                  );
                 }
               } else {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PIN incorrecto.'), backgroundColor: Colors.red));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('PIN incorrecto.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
                 }
               }
             },
-            child: const Text('INGRESAR', style: TextStyle(color: Colors.white)),
+            child: const Text(
+              'INGRESAR',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -226,27 +548,32 @@ class InicioScreen extends StatelessWidget {
     final provider = Provider.of<AppProvider>(context);
     final cuidadorConfig = provider.cuidadorConfig;
     final nombrePaciente = cuidadorConfig?.nombrePaciente ?? 'Paciente';
-
     final historialList = provider.historialTomas;
+    final ahora = DateTime.now();
 
-    List<Medicamento> medicamentosPendientes = provider.medicamentos
-        .where((med) => med.isActivo && !_fueTomadoHoy(med, historialList))
-        .toList();
+    final medicamentosActivos =
+        provider.medicamentos.where((med) => med.isActivo).toList();
 
-    List<Medicamento> manana = [];
-    List<Medicamento> tardeNoche = [];
+    final slotsPorMed = <int, List<_TomaSlot>>{};
+    final List<_TomaSlot> todosPendientes = [];
 
-    for (var med in medicamentosPendientes) {
-      if (med.horaProgramada.toUpperCase().contains('AM')) {
-        manana.add(med);
-      } else {
-        tardeNoche.add(med);
+    for (int i = 0; i < medicamentosActivos.length; i++) {
+      final med = medicamentosActivos[i];
+      final clave = med.id ?? (-i - 1);
+      final slots = _construirSlotsDelDia(med, historialList, ahora);
+      slotsPorMed[clave] = slots;
+      for (final slot in slots) {
+        if (slot.estado == _EstadoSlot.pendiente) {
+          todosPendientes.add(slot);
+        }
       }
     }
 
-    // Solo citas futuras: las de fecha/hora pasada ya no deben mostrarse.
-    final ahora = DateTime.now();
-    List<dynamic> citasPendientes = provider.citas.where((cita) {
+    todosPendientes.sort((a, b) => a.fechaHora.compareTo(b.fechaHora));
+    final _TomaSlot? proximaToma =
+        todosPendientes.isNotEmpty ? todosPendientes.first : null;
+
+    final List<dynamic> citasPendientes = provider.citas.where((cita) {
       final fecha = DateTime.tryParse(cita.fechaHora.toString());
       return fecha != null && fecha.isAfter(ahora);
     }).toList();
@@ -259,14 +586,29 @@ class InicioScreen extends StatelessWidget {
           onTap: () => _mostrarPerfilPaciente(context, cuidadorConfig),
           child: Row(
             children: [
-              CircleAvatar(radius: 20, backgroundColor: _primaryRed.withOpacity(0.15), child: Icon(Icons.person, color: _primaryRed, size: 24)),
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: _primaryRed.withOpacity(0.15),
+                child: Icon(Icons.person, color: _primaryRed, size: 24),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Bienvenido/a', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                    Text('¡Hola, $nombrePaciente!', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87), overflow: TextOverflow.ellipsis),
+                    const Text(
+                      'Bienvenido/a',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    Text(
+                      '¡Hola, $nombrePaciente!',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
@@ -274,8 +616,17 @@ class InicioScreen extends StatelessWidget {
           ),
         ),
         actions: [
-          IconButton(icon: const Icon(Icons.phone_in_talk, color: Colors.green, size: 26), tooltip: 'Contactar', onPressed: () => _mostrarOpcionesContacto(context, cuidadorConfig?.contactoTelefono)),
-          IconButton(icon: const Icon(Icons.settings, color: Colors.black87, size: 26), tooltip: 'Modo Cuidador', onPressed: () => _solicitarPinCuidador(context)),
+          IconButton(
+            icon: const Icon(Icons.phone_in_talk, color: Colors.green, size: 26),
+            tooltip: 'Contactar',
+            onPressed: () =>
+                _mostrarOpcionesContacto(context, cuidadorConfig?.contactoTelefono),
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings, color: Colors.black87, size: 26),
+            tooltip: 'Modo Cuidador',
+            onPressed: () => _solicitarPinCuidador(context),
+          ),
           const SizedBox(width: 6),
         ],
       ),
@@ -289,61 +640,110 @@ class InicioScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (medicamentosPendientes.isNotEmpty) ...[
-                      _buildTarjetaProximaToma(context, medicamentosPendientes.first, provider),
+                    if (proximaToma != null) ...[
+                      _buildTarjetaProximaToma(
+                        context,
+                        proximaToma,
+                        provider,
+                        ahora,
+                      ),
+                      const SizedBox(height: 24),
+                    ] else if (medicamentosActivos.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade50,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.green.shade200),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(Icons.celebration, color: Colors.green, size: 38),
+                            SizedBox(height: 8),
+                            Text(
+                              '¡Día completado!',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Ya completaste todas tus tomas programadas para hoy.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.black87),
+                            ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 24),
                     ],
 
-                    const Text('Medicamentos Programados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Tus Medicamentos de Hoy',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Solo lectura • Horarios programados para el día',
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                    ),
                     const SizedBox(height: 12),
 
-                    if (provider.medicamentos.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(24), 
-                        decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(16)), 
-                        child: const Center(child: Text('No tienes medicamentos registrados.\nUsa la tuerca ⚙️ (Modo Cuidador) para agregar uno.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 14)))
-                      )
-                    else if (medicamentosPendientes.isEmpty)
+                    if (medicamentosActivos.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.green.shade200)),
-                        child: const Column(
-                          children: [
-                            Icon(Icons.celebration, color: Colors.green, size: 40),
-                            SizedBox(height: 10),
-                            Text('¡Felicidades!', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green)),
-                            Text('Ya tomaste todos tus medicamentos de hoy.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black87)),
-                          ],
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            'No tienes medicamentos activos.\nUsa la tuerca ⚙️ (Modo Cuidador) para agregar uno.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey, fontSize: 14),
+                          ),
                         ),
                       )
-                    else ...[
-                      if (manana.isNotEmpty) ...[
-                        _buildEncabezadoGrupo(Icons.wb_sunny_outlined, 'Mañana', Colors.orange),
-                        ...manana.map((med) => _buildCardMedicamento(context, med, provider)),
-                        const SizedBox(height: 10),
-                      ],
-                      if (tardeNoche.isNotEmpty) ...[
-                        _buildEncabezadoGrupo(Icons.nights_stay_outlined, 'Tarde / Noche', Colors.indigo),
-                        ...tardeNoche.map((med) => _buildCardMedicamento(context, med, provider)),
-                      ]
-                    ],
+                    else
+                      ...List.generate(medicamentosActivos.length, (i) {
+                        final med = medicamentosActivos[i];
+                        final clave = med.id ?? (-i - 1);
+                        final slots = slotsPorMed[clave] ?? const <_TomaSlot>[];
+                        return _buildCardMedicamentoLectura(
+                          med,
+                          slots,
+                          proximaToma,
+                        );
+                      }),
 
                     const SizedBox(height: 32),
 
-                    const Text('Próximas Citas Médicas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Próximas Citas Médicas',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 12),
 
                     if (citasPendientes.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(16)),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                         child: const Center(
-                          child: Text('No tienes citas médicas programadas.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 14))
+                          child: Text(
+                            'No tienes citas médicas programadas.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey, fontSize: 14),
+                          ),
                         ),
                       )
                     else
                       ...citasPendientes.map((cita) => _buildCardCita(context, cita)),
-                    
+
                     const SizedBox(height: 20),
                   ],
                 ),
@@ -352,26 +752,31 @@ class InicioScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildEncabezadoGrupo(IconData icono, String titulo, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-      child: Row(
-        children: [
-          Icon(icono, color: color, size: 20),
-          const SizedBox(width: 8),
-          Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.grey.shade800)),
-        ],
-      ),
-    );
-  }
+  Widget _buildTarjetaProximaToma(
+    BuildContext context,
+    _TomaSlot slot,
+    AppProvider provider,
+    DateTime ahora,
+  ) {
+    final med = slot.medicamento;
+    final estaAtrasada = slot.fechaHora.isBefore(ahora);
 
-  Widget _buildTarjetaProximaToma(BuildContext context, Medicamento med, AppProvider provider) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [_primaryRed, Colors.red.shade800], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+          colors: [_primaryRed, Colors.red.shade800],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: _primaryRed.withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))],
+        boxShadow: [
+          BoxShadow(
+            color: _primaryRed.withOpacity(0.3),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -379,36 +784,64 @@ class InicioScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('PRÓXIMA TOMA', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1)),
+              Text(
+                estaAtrasada ? 'TOMA PENDIENTE' : 'PRÓXIMA TOMA',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  letterSpacing: 1,
+                ),
+              ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), 
-                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(12)), 
-                child: Text(med.horaProgramada, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13))
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  slot.horaTexto,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Text(med.nombre, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+          Text(
+            med.nombre,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(med.dosis, style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          const SizedBox(height: 16),
+          Text(
+            med.dosis,
+            style: const TextStyle(color: Colors.white70, fontSize: 16),
+          ),
+          const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white, 
-                foregroundColor: _primaryRed, 
-                padding: const EdgeInsets.symmetric(vertical: 12), 
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+                backgroundColor: Colors.white,
+                foregroundColor: _primaryRed,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
-              icon: const Icon(Icons.check_circle),
-              label: const Text('MARCAR COMO TOMADO', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: () async {
-                await provider.registrarTomaMedicamento(med.id!, horaProgramada: med.horaProgramada);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Toma registrada para ${med.nombre}'), backgroundColor: Colors.green));
-                }
-              },
+              icon: const Icon(Icons.check_circle, size: 22),
+              label: const Text(
+                'YA LA TOMÉ',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              onPressed: () => _confirmarRegistroToma(context, slot, provider),
             ),
           ),
         ],
@@ -416,57 +849,164 @@ class InicioScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCardMedicamento(BuildContext context, Medicamento med, AppProvider provider) {
-    bool esStockBajo = med.inventarioActual <= med.inventarioAlerta;
+  Widget _buildCardMedicamentoLectura(
+    Medicamento med,
+    List<_TomaSlot> slots,
+    _TomaSlot? proximaToma,
+  ) {
+    final esStockBajo = med.inventarioActual <= med.inventarioAlerta;
 
     return Card(
       elevation: 0,
-      color: esStockBajo ? const Color(0xFFFFEBEE) : Colors.white,
+      color: esStockBajo ? const Color(0xFFFFF5F5) : Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14), 
-        side: BorderSide(color: esStockBajo ? Colors.red.shade200 : Colors.grey.shade300)
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: esStockBajo ? Colors.red.shade200 : Colors.grey.shade300,
+        ),
       ),
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-        child: Row(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              backgroundColor: esStockBajo ? Colors.white : Colors.grey.shade100, 
-              child: Icon(Icons.medication, color: _primaryRed)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: esStockBajo ? Colors.white : Colors.grey.shade100,
+                  child: Icon(Icons.medication, color: _primaryRed),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        med.nombre,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${med.dosis} • ${_textoFrecuencia(med.frecuenciaHoras)}',
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (esStockBajo)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.shade300),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Colors.orange,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${med.inventarioActual} rest.',
+                          style: const TextStyle(
+                            color: Colors.orange,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(med.nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87)),
-                  const SizedBox(height: 2),
-                  Text('${med.dosis}\n${med.horaProgramada}', style: TextStyle(color: Colors.red.shade900, fontSize: 13)),
-                  if (esStockBajo)
-                    Text('Stock bajo: ${med.inventarioActual} pastillas', style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            ),
-            if (esStockBajo)
-              const Padding(
-                padding: EdgeInsets.only(right: 8.0),
-                child: Icon(Icons.warning_amber_rounded, color: Colors.orange),
-              ),
-            IconButton(
-              icon: const Icon(Icons.check_circle_outline, color: Colors.green, size: 28),
-              tooltip: 'Registrar toma',
-              onPressed: () async {
-                await provider.registrarTomaMedicamento(med.id!, horaProgramada: med.horaProgramada);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Toma de ${med.nombre} registrada'), backgroundColor: Colors.green)
-                  );
-                }
-              },
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: slots.map((slot) {
+                final esProxima = proximaToma != null &&
+                    proximaToma.medicamento.id == med.id &&
+                    proximaToma.fechaHora == slot.fechaHora;
+                return _buildChipHorario(slot, esProxima);
+              }).toList(),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildChipHorario(_TomaSlot slot, bool esProxima) {
+    Color fondo;
+    Color borde;
+    Color texto;
+    IconData icono;
+
+    switch (slot.estado) {
+      case _EstadoSlot.tomada:
+        fondo = Colors.green.shade50;
+        borde = Colors.green.shade400;
+        texto = Colors.green.shade800;
+        icono = Icons.check_circle;
+        break;
+      case _EstadoSlot.noTomada:
+        fondo = Colors.red.shade50;
+        borde = Colors.red.shade300;
+        texto = Colors.red.shade800;
+        icono = Icons.cancel;
+        break;
+      case _EstadoSlot.pendiente:
+        if (esProxima) {
+          fondo = _primaryRed.withOpacity(0.12);
+          borde = _primaryRed;
+          texto = _primaryRed;
+          icono = Icons.notifications_active;
+        } else {
+          fondo = Colors.grey.shade100;
+          borde = Colors.grey.shade300;
+          texto = Colors.black87;
+          icono = Icons.schedule;
+        }
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: fondo,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borde),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icono, size: 15, color: texto),
+          const SizedBox(width: 5),
+          Text(
+            slot.horaTexto,
+            style: TextStyle(
+              color: texto,
+              fontSize: 13,
+              fontWeight: esProxima || slot.estado == _EstadoSlot.tomada
+                  ? FontWeight.bold
+                  : FontWeight.w500,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -487,7 +1027,7 @@ class InicioScreen extends StatelessWidget {
 
     return Card(
       elevation: 0,
-      color: Colors.blue.shade50, 
+      color: Colors.blue.shade50,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: Colors.blue.shade200),
@@ -507,15 +1047,32 @@ class InicioScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(cita.medico, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87)),
+                  Text(
+                    cita.medico,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: Colors.black87,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(cita.titulo, style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(
+                    cita.titulo,
+                    style: TextStyle(
+                      color: Colors.blue.shade900,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       const Icon(Icons.access_time, size: 14, color: Colors.black54),
                       const SizedBox(width: 6),
-                      Text(fechaMostrada, style: const TextStyle(color: Colors.black87, fontSize: 13)),
+                      Text(
+                        fechaMostrada,
+                        style: const TextStyle(color: Colors.black87, fontSize: 13),
+                      ),
                     ],
                   ),
                   if (cita.lugar.isNotEmpty) ...[
@@ -526,11 +1083,19 @@ class InicioScreen extends StatelessWidget {
                         const Icon(Icons.location_on, size: 14, color: Colors.black54),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(cita.lugar, style: const TextStyle(color: Colors.black87, fontSize: 13), overflow: TextOverflow.ellipsis, maxLines: 2),
+                          child: Text(
+                            cita.lugar,
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontSize: 13,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
+                          ),
                         ),
                       ],
                     ),
-                  ]
+                  ],
                 ],
               ),
             ),

@@ -27,7 +27,7 @@ void main() async {
         ledColor: Colors.white,
         importance: NotificationImportance.Max,
         channelShowBadge: true,
-        locked: false,
+        locked: true,
         criticalAlerts: true,
         playSound: true,
         enableVibration: true,
